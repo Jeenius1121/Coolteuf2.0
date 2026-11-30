@@ -1,8 +1,10 @@
 // Formulaire réutilisable de création / modification d'une fête
+import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Location from 'expo-location';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +22,22 @@ import { MAX_PHOTOS, PARTY_TYPES } from '@/lib/constants';
 import { errorMessage } from '@/lib/format';
 import { getCurrentCoords, reverseCity } from '@/lib/location';
 import { pickImage, uploadImage } from '@/lib/photos';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonGlow, neonText, radius, spacing } from '@/lib/theme';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
+
+/** Titre de section néon : icône + libellé en capitales + liseré laser */
+function Heading({ icon, color = colors.primary, children }: { icon: IconName; color?: string; children: string }) {
+  return (
+    <View style={styles.headingWrap}>
+      <View style={styles.headingRow}>
+        <Ionicons name={icon} size={18} color={color} />
+        <Text style={[styles.heading, neonText(color)]}>{children.toUpperCase()}</Text>
+      </View>
+      <LinearGradient colors={[color, 'transparent']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.headingLine} />
+    </View>
+  );
+}
 
 /** Valeurs validées, prêtes à être enregistrées */
 export interface PartyFormValues {
@@ -345,7 +362,7 @@ export function PartyForm({
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* Photos */}
-        <Text style={styles.heading}>Photos</Text>
+        <Heading icon="images">Photos</Heading>
         <Text style={styles.hint}>
           La première photo sert de couverture ({photos.length}/{MAX_PHOTOS}).
         </Text>
@@ -359,7 +376,7 @@ export function PartyForm({
                 </View>
               ) : null}
               <Pressable accessibilityLabel="Supprimer la photo" style={styles.removeBtn} onPress={() => removePhoto(i)} hitSlop={6}>
-                <Text style={styles.removeText}>✕</Text>
+                <Ionicons name="close" size={14} color={colors.text} />
               </Pressable>
               <View style={styles.moveRow}>
                 <Pressable
@@ -368,7 +385,7 @@ export function PartyForm({
                   disabled={i === 0}
                   onPress={() => movePhoto(i, -1)}
                 >
-                  <Text style={styles.moveText}>◀</Text>
+                  <Ionicons name="chevron-back" size={14} color={colors.text} />
                 </Pressable>
                 <Pressable
                   accessibilityLabel="Déplacer vers la droite"
@@ -376,7 +393,7 @@ export function PartyForm({
                   disabled={i === photos.length - 1}
                   onPress={() => movePhoto(i, 1)}
                 >
-                  <Text style={styles.moveText}>▶</Text>
+                  <Ionicons name="chevron-forward" size={14} color={colors.text} />
                 </Pressable>
               </View>
             </View>
@@ -387,8 +404,10 @@ export function PartyForm({
                 <ActivityIndicator color={colors.primary} />
               ) : (
                 <>
-                  <Text style={styles.addPlus}>+</Text>
-                  <Text style={styles.addLabel}>Ajouter</Text>
+                  <View style={styles.addIcon}>
+                    <Ionicons name="add" size={26} color={colors.primary} />
+                  </View>
+                  <Text style={styles.addLabel}>AJOUTER</Text>
                 </>
               )}
             </Pressable>
@@ -396,7 +415,7 @@ export function PartyForm({
         </ScrollView>
 
         {/* Infos publiques */}
-        <Text style={styles.heading}>La fête</Text>
+        <Heading icon="musical-notes">La fête</Heading>
         <TextField label="Titre *" value={title} onChangeText={setTitle} placeholder="Ex : Soirée rooftop 80's" maxLength={80} />
         <TextField
           label="Description"
@@ -407,30 +426,48 @@ export function PartyForm({
           maxLength={2000}
         />
 
-        <Text style={styles.label}>Type de fête *</Text>
+        <Text style={styles.label}>TYPE DE FÊTE *</Text>
         <View style={styles.chips}>
           {PARTY_TYPES.map((t) => (
             <Chip key={t.value} label={`${t.emoji} ${t.label}`} selected={partyType === t.value} onPress={() => setPartyType(t.value)} />
           ))}
         </View>
 
-        <Text style={styles.heading}>Quand ?</Text>
-        <Pressable style={styles.pickerField} onPress={() => openPicker({ field: 'date', mode: 'date' })}>
-          <Text style={styles.label}>Date *</Text>
-          <Text style={styles.pickerValue}>📅 {dateLabelFmt.format(start)}</Text>
+        <Heading icon="calendar" color={colors.accent}>Quand ?</Heading>
+        <Pressable
+          style={({ pressed }) => [styles.pickerField, pressed && styles.pickerPressed]}
+          onPress={() => openPicker({ field: 'date', mode: 'date' })}
+        >
+          <Text style={styles.label}>DATE *</Text>
+          <View style={styles.pickerRow}>
+            <Ionicons name="calendar-outline" size={16} color={colors.accent} />
+            <Text style={styles.pickerValue}>{dateLabelFmt.format(start)}</Text>
+          </View>
         </Pressable>
         <View style={styles.row}>
-          <Pressable style={[styles.pickerField, { flex: 1 }]} onPress={() => openPicker({ field: 'start', mode: 'time' })}>
-            <Text style={styles.label}>Début *</Text>
-            <Text style={styles.pickerValue}>🕙 {timeLabelFmt.format(start)}</Text>
+          <Pressable
+            style={({ pressed }) => [styles.pickerField, { flex: 1 }, pressed && styles.pickerPressed]}
+            onPress={() => openPicker({ field: 'start', mode: 'time' })}
+          >
+            <Text style={styles.label}>DÉBUT *</Text>
+            <View style={styles.pickerRow}>
+              <Ionicons name="time-outline" size={16} color={colors.accent} />
+              <Text style={styles.pickerValue}>{timeLabelFmt.format(start)}</Text>
+            </View>
           </Pressable>
-          <Pressable style={[styles.pickerField, { flex: 1 }]} onPress={() => openPicker({ field: 'end', mode: 'time' })}>
-            <Text style={styles.label}>Fin (optionnel)</Text>
+          <Pressable
+            style={({ pressed }) => [styles.pickerField, { flex: 1 }, pressed && styles.pickerPressed]}
+            onPress={() => openPicker({ field: 'end', mode: 'time' })}
+          >
+            <Text style={styles.label}>FIN (OPTIONNEL)</Text>
             <View style={styles.endRow}>
-              <Text style={styles.pickerValue}>{end ? `🌙 ${timeLabelFmt.format(end)}` : 'Pas définie'}</Text>
+              <View style={styles.pickerRow}>
+                <Ionicons name="moon-outline" size={16} color={end ? colors.secondary : colors.textMuted} />
+                <Text style={[styles.pickerValue, !end && { color: colors.textMuted }]}>{end ? timeLabelFmt.format(end) : 'Pas définie'}</Text>
+              </View>
               {end ? (
                 <Pressable hitSlop={8} onPress={() => setEnd(null)} accessibilityLabel="Retirer l'heure de fin">
-                  <Text style={styles.clear}>✕</Text>
+                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
                 </Pressable>
               ) : null}
             </View>
@@ -449,7 +486,7 @@ export function PartyForm({
           />
         ) : null}
 
-        <Text style={styles.heading}>Qui ?</Text>
+        <Heading icon="people" color={colors.secondary}>Qui ?</Heading>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <TextField label="Personnes max *" value={maxGuests} onChangeText={setMaxGuests} keyboardType="number-pad" placeholder="30" maxLength={5} />
@@ -459,13 +496,18 @@ export function PartyForm({
           </View>
         </View>
 
-        <Text style={styles.heading}>Où ?</Text>
+        <Heading icon="location" color={colors.accent}>Où ?</Heading>
         <TextField label="Ville * (visible par tout le monde)" value={city} onChangeText={setCity} placeholder="Ex : Lyon" maxLength={80} />
         <Text style={styles.hint}>Les autres ne voient que la ville et une distance approximative, jamais l'adresse.</Text>
 
         {/* Infos privées */}
         <View style={styles.privateBox}>
-          <Text style={styles.privateTitle}>🔒 Visible seulement par les personnes acceptées</Text>
+          <View style={styles.privateHead}>
+            <View style={styles.lockIcon}>
+              <Ionicons name="lock-closed" size={16} color={colors.secondary} />
+            </View>
+            <Text style={styles.privateTitle}>Visible seulement par les personnes acceptées</Text>
+          </View>
           <TextField
             label="Adresse exacte"
             value={address}
@@ -476,15 +518,18 @@ export function PartyForm({
             placeholder="12 rue de la Fête, 69001 Lyon"
           />
           <Button
-            title={locating ? 'Localisation…' : '📍 Utiliser ma position actuelle'}
+            title={locating ? 'Localisation…' : 'Utiliser ma position actuelle'}
             variant="ghost"
             onPress={useMyPosition}
             loading={locating}
           />
           {exact ? (
-            <Text style={styles.hint}>
-              ✅ Position exacte enregistrée ({exact.lat.toFixed(4)}, {exact.lng.toFixed(4)})
-            </Text>
+            <View style={styles.pickerRow}>
+              <Ionicons name="checkmark-circle" size={16} color={colors.like} />
+              <Text style={[styles.hint, { color: colors.like }]}>
+                Position exacte enregistrée ({exact.lat.toFixed(4)}, {exact.lng.toFixed(4)})
+              </Text>
+            </View>
           ) : (
             <Text style={styles.hint}>Si tu ne mets que l'adresse, on la localise automatiquement.</Text>
           )}
@@ -507,8 +552,11 @@ export function PartyForm({
 
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl * 2 },
-  heading: { color: colors.text, fontSize: font.title, fontWeight: '800', marginTop: spacing.md },
-  label: { color: colors.textMuted, fontSize: font.small, fontWeight: '600' },
+  headingWrap: { marginTop: spacing.lg, gap: spacing.sm },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  heading: { color: colors.text, fontSize: font.body + 1, fontWeight: '900', letterSpacing: 3 },
+  headingLine: { height: 1, borderRadius: 1 },
+  label: { color: colors.textMuted, fontSize: font.small - 1, fontWeight: '700', letterSpacing: 1.5 },
   hint: { color: colors.textMuted, fontSize: font.small },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.md },
@@ -519,27 +567,41 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     overflow: 'hidden',
     backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.secondary + '66',
   },
   addTile: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    gap: spacing.xs,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: colors.primary,
-    backgroundColor: colors.surface,
+    backgroundColor: 'rgba(255,43,214,0.06)',
   },
-  addPlus: { color: colors.primary, fontSize: 34, fontWeight: '300' },
-  addLabel: { color: colors.primary, fontSize: font.small, fontWeight: '700' },
+  addIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...neonGlow(colors.primary, 0.5),
+    backgroundColor: colors.bg,
+  },
+  addLabel: { color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 2 },
   coverBadge: {
     position: 'absolute',
     top: 4,
     left: 4,
     backgroundColor: colors.primary,
     borderRadius: radius.sm,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    ...neonGlow(colors.primary, 0.5),
   },
-  coverText: { color: '#fff', fontSize: 8, fontWeight: '800' },
+  coverText: { color: colors.primaryText, fontSize: 8, fontWeight: '900', letterSpacing: 1 },
   removeBtn: {
     position: 'absolute',
     top: 4,
@@ -547,22 +609,22 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(5,3,10,0.75)',
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  removeText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   moveRow: { position: 'absolute', bottom: 4, left: 4, right: 4, flexDirection: 'row', justifyContent: 'space-between' },
   moveBtn: {
     width: 28,
     height: 24,
     borderRadius: radius.sm,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(5,3,10,0.75)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   moveDisabled: { opacity: 0.25 },
-  moveText: { color: '#fff', fontSize: 11 },
   pickerField: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -571,17 +633,29 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.xs,
   },
-  pickerValue: { color: colors.text, fontSize: font.body, fontWeight: '600' },
+  pickerPressed: { borderColor: colors.accent, ...neonGlow(colors.accent, 0.4) },
+  pickerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+  pickerValue: { color: colors.text, fontSize: font.body, fontWeight: '700' },
   endRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  clear: { color: colors.textMuted, fontSize: font.body, fontWeight: '800' },
   privateBox: {
     marginTop: spacing.md,
-    padding: spacing.md,
+    padding: spacing.lg,
     gap: spacing.md,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.secondary,
-    backgroundColor: 'rgba(124,92,255,0.08)',
+    borderColor: colors.secondary + 'AA',
+    backgroundColor: 'rgba(139,92,255,0.08)',
   },
-  privateTitle: { color: colors.text, fontSize: font.body, fontWeight: '800' },
+  privateHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  lockIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.secondary,
+    backgroundColor: 'rgba(139,92,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  privateTitle: { flex: 1, color: colors.text, fontSize: font.small, fontWeight: '800', letterSpacing: 0.5 },
 });

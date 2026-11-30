@@ -1,9 +1,12 @@
 // Connexion / inscription par e-mail + mot de passe
-import { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button, Screen, TextField } from '@/components/ui';
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { Button, LaserLine, Screen, TextField } from '@/components/ui';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { colors, font, neonText, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 
 type Mode = 'signin' | 'signup';
 
@@ -30,8 +33,11 @@ function SetupMessage() {
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <Logo />
-      <View style={styles.setupBox}>
-        <Text style={styles.setupTitle}>⚙️ Configuration manquante</Text>
+      <View style={[styles.setupBox, neonGlow(colors.danger, 0.4)]}>
+        <View style={styles.setupHead}>
+          <Ionicons name="warning-outline" size={22} color={colors.danger} style={neonText(colors.danger)} />
+          <Text style={styles.setupTitle}>Configuration manquante</Text>
+        </View>
         <Text style={styles.setupText}>
           Cette version de Cool n’est pas reliée à un serveur Supabase.{'\n\n'}
           Ajoute les secrets <Text style={styles.code}>EXPO_PUBLIC_SUPABASE_URL</Text> et{' '}
@@ -43,11 +49,35 @@ function SetupMessage() {
   );
 }
 
+/** Enseigne lumineuse « COOL » qui pulse comme un néon de boîte. */
 function Logo() {
+  const reduceMotion = useReducedMotion();
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    pulse.value = withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.quad) }), -1, true);
+  }, [pulse, reduceMotion]);
+
+  const haloStyle = useAnimatedStyle(() => ({ opacity: 0.45 + pulse.value * 0.55 }));
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: 0.25 + pulse.value * 0.35,
+    transform: [{ scale: 0.96 + pulse.value * 0.06 }],
+  }));
+
   return (
     <View style={styles.logoBox}>
-      <Text style={styles.logo}>Cool</Text>
-      <Text style={styles.tagline}>Trouve ta prochaine soirée 🪩</Text>
+      <Animated.View pointerEvents="none" style={[styles.logoRing, ringStyle]} />
+      <View>
+        {/* Halo diffus (couche du dessous) qui respire */}
+        <Animated.Text style={[styles.logo, styles.logoHalo, haloStyle]} accessible={false}>
+          COOL
+        </Animated.Text>
+        <Text style={styles.logo}>COOL</Text>
+      </View>
+      <LaserLine style={styles.logoLaser} />
+      <Text style={styles.tagline}>LA NUIT T’APPARTIENT</Text>
+      <Text style={styles.subTagline}>Trouve ta prochaine soirée</Text>
     </View>
   );
 }
@@ -125,8 +155,20 @@ export default function LoginScreen() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Logo />
 
-          <View style={styles.form}>
-            <Text style={styles.formTitle}>{isSignup ? 'Crée ton compte' : 'Content de te revoir 👋'}</Text>
+          <View style={[styles.form, neonGlow(colors.primary, 0.45)]}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={[colors.primary + '1F', 'transparent', colors.accent + '12']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient pointerEvents="none" colors={gradients.laser} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.formLaser} />
+
+            <View style={styles.formHead}>
+              <Text style={styles.formKicker}>{isSignup ? 'NOUVEAU SUR LA LISTE' : 'ENTRÉE'}</Text>
+              <Text style={styles.formTitle}>{isSignup ? 'Crée ton compte' : 'Content de te revoir'}</Text>
+            </View>
 
             {isSignup ? (
               <TextField
@@ -182,22 +224,55 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1, justifyContent: 'center', padding: spacing.xl, gap: spacing.xl },
-  logoBox: { alignItems: 'center', gap: spacing.sm },
-  logo: { color: colors.primary, fontSize: 64, fontWeight: '900', letterSpacing: 2, ...neonText(colors.primary) },
-  tagline: { color: colors.accent, fontSize: font.body + 1, fontWeight: '600' },
+  scroll: { flexGrow: 1, justifyContent: 'center', padding: spacing.xl, gap: spacing.xxl },
+  logoBox: { alignItems: 'center', gap: spacing.sm, paddingTop: spacing.xl },
+  logoRing: {
+    position: 'absolute',
+    top: -spacing.md,
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+    borderWidth: 1.5,
+    borderColor: colors.secondary + 'AA',
+    backgroundColor: colors.secondary + '12',
+    alignSelf: 'center',
+  },
+  logo: {
+    color: colors.text,
+    fontSize: 88,
+    fontWeight: '900',
+    letterSpacing: 10,
+    textAlign: 'center',
+    ...neonText(colors.primary),
+    textShadowRadius: 18,
+  },
+  logoHalo: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    color: colors.primary,
+    textShadowColor: colors.primary,
+    textShadowRadius: 40,
+  },
+  logoLaser: { width: 180, marginTop: spacing.xs },
+  tagline: { color: colors.accent, fontSize: font.small, fontWeight: '900', letterSpacing: 5, marginTop: spacing.sm, ...neonText(colors.accent) },
+  subTagline: { color: colors.textMuted, fontSize: font.small, fontWeight: '600', letterSpacing: 1 },
   form: {
     gap: spacing.lg,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.primary + '66',
     padding: spacing.xl,
+    overflow: 'hidden',
   },
-  formTitle: { color: colors.text, fontSize: font.title, fontWeight: '800' },
+  formLaser: { position: 'absolute', top: 0, left: 0, right: 0, height: 2 },
+  formHead: { gap: 2 },
+  formKicker: { color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 3, ...neonText(colors.primary) },
+  formTitle: { color: colors.text, fontSize: font.title + 2, fontWeight: '900', letterSpacing: 0.5 },
   switch: { alignItems: 'center', paddingVertical: spacing.sm },
   switchText: { color: colors.textMuted, fontSize: font.body },
-  switchLink: { color: colors.accent, fontWeight: '700' },
+  switchLink: { color: colors.accent, fontWeight: '800', ...neonText(colors.accent) },
   setupBox: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
@@ -206,7 +281,8 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.md,
   },
-  setupTitle: { color: colors.text, fontSize: font.title, fontWeight: '800' },
+  setupHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  setupTitle: { color: colors.text, fontSize: font.title, fontWeight: '900' },
   setupText: { color: colors.text, fontSize: font.body, lineHeight: 22 },
   code: { color: colors.accent, fontFamily: Platform.OS === 'android' ? 'monospace' : 'Menlo' },
 });

@@ -1,11 +1,21 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { colors } from '@/lib/theme';
+import { colors, font, neonText } from '@/lib/theme';
+
+/** Titre d'en-tête façon enseigne néon. */
+function NeonHeaderTitle({ children }: { children: string }) {
+  return (
+    <Text numberOfLines={1} style={[{ color: colors.text, fontSize: font.body + 2, fontWeight: '900', letterSpacing: 2.5 }, neonText(colors.primary)]}>
+      {children.toUpperCase()}
+    </Text>
+  );
+}
 
 function AuthGate() {
   const { session, loading } = useAuth();
@@ -23,8 +33,10 @@ function AuthGate() {
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: colors.bg },
-        headerTintColor: colors.text,
-        headerTitleStyle: { fontWeight: '700' },
+        headerShadowVisible: false,
+        headerTintColor: colors.accent,
+        headerTitleStyle: { fontWeight: '900', color: colors.text },
+        headerTitle: (props) => <NeonHeaderTitle>{props.children}</NeonHeaderTitle>,
         contentStyle: { backgroundColor: colors.bg },
       }}
     >

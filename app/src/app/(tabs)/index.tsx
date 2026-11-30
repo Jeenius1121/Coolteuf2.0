@@ -1,15 +1,16 @@
 // Écran « Découvrir » : pile de fêtes autour de moi
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { PartyCard } from '@/components/PartyCard';
 import { SwipeDeck } from '@/components/SwipeDeck';
-import { Button, EmptyState, Loading, Screen } from '@/components/ui';
+import { Button, EmptyState, LaserLine, Loading, Screen } from '@/components/ui';
 import { useFilters } from '@/lib/filters';
 import { errorMessage } from '@/lib/format';
 import { getCurrentCoords } from '@/lib/location';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { DiscoverParty } from '@/lib/types';
 
 const PAGE = 20;
@@ -155,7 +156,7 @@ export default function DiscoverScreen() {
   } else if (locState === 'denied') {
     body = (
       <EmptyState
-        title="On a besoin de ta position 📍"
+        title="On a besoin de ta position"
         subtitle="Pour te montrer les fêtes autour de toi. Seule une distance approximative est utilisée, jamais ta position exacte."
       >
         <Button title="Réessayer" onPress={() => void locate()} />
@@ -178,7 +179,7 @@ export default function DiscoverScreen() {
         onSwipe={onSwipe}
         empty={
           <EmptyState
-            title="Plus aucune fête dans le coin 😴"
+            title="Plus aucune fête dans le coin"
             subtitle={`Rien d'autre dans un rayon de ${filters.radiusKm} km. Élargis ta zone ou change tes filtres.`}
           >
             <Button title="Élargir la zone" onPress={openFilters} />
@@ -192,21 +193,27 @@ export default function DiscoverScreen() {
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.logo}>Cool</Text>
+        <View>
+          <Text style={styles.logo}>COOL</Text>
+          <Text style={styles.kicker}>CE SOIR, PRÈS DE TOI</Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Filtres"
           onPress={openFilters}
-          style={({ pressed }) => [styles.filterBtn, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [styles.filterBtn, neonGlow(colors.accent, 0.5), pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] }]}
         >
-          <Text style={styles.filterText}>⚙️ Filtres</Text>
+          <Ionicons name="options-outline" size={16} color={colors.accent} style={neonText(colors.accent)} />
+          <Text style={styles.filterText}>FILTRES</Text>
         </Pressable>
       </View>
+      <LaserLine style={styles.headerLaser} />
 
       <View style={{ flex: 1 }}>{body}</View>
 
       {toast ? (
-        <Animated.View pointerEvents="none" style={[styles.toast, { opacity: toastOpacity }]}>
+        <Animated.View pointerEvents="none" style={[styles.toast, neonGlow(colors.like, 0.9), { opacity: toastOpacity }]}>
+          <Ionicons name="checkmark-circle" size={18} color={colors.like} style={neonText(colors.like)} />
           <Text style={styles.toastText}>{toast}</Text>
         </Animated.View>
       ) : null}
@@ -222,24 +229,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  logo: { color: colors.primary, fontSize: font.h1, fontWeight: '900', letterSpacing: 1 },
+  logo: { color: colors.text, fontSize: font.h1, fontWeight: '900', letterSpacing: 6, ...neonText(colors.primary), textShadowRadius: 16 },
+  kicker: { color: colors.accent, fontSize: 10, fontWeight: '900', letterSpacing: 3, marginTop: -2 },
+  headerLaser: { marginHorizontal: spacing.lg, marginBottom: spacing.xs, opacity: 0.7 },
   filterBtn: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.bg,
+    borderColor: colors.accent,
     borderWidth: 1,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  filterText: { color: colors.text, fontWeight: '700', fontSize: font.small },
+  filterText: { color: colors.accent, fontWeight: '900', fontSize: 11, letterSpacing: 2 },
   toast: {
     position: 'absolute',
-    top: 70,
+    top: 80,
     alignSelf: 'center',
-    backgroundColor: colors.like,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.bg,
+    borderColor: colors.like,
+    borderWidth: 1.5,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  toastText: { color: '#0E0B16', fontWeight: '800', fontSize: font.body },
+  toastText: { color: colors.text, fontWeight: '800', fontSize: font.body, ...neonText(colors.like) },
 });

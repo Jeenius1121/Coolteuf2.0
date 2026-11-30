@@ -58,7 +58,7 @@ export default function NewPartyScreen() {
 
   return (
     <Screen edges={['bottom']}>
-      <PartyForm mode="create" submitLabel="🎉 Publier la fête" onSubmit={create} />
+      <PartyForm mode="create" submitLabel="Publier la fête" onSubmit={create} />
     </Screen>
   );
 }

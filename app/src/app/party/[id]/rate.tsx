@@ -1,13 +1,16 @@
 // Noter les personnes d'une fête (participant → organisateurs, organisateur → participants)
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button, EmptyState, Loading, OrganizerBadge, Screen, TextField } from '@/components/ui';
+import { Button, EmptyState, GlowCard, Loading, NeonTitle, OrganizerBadge, Screen, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { errorMessage, formatPartyDate } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonText, spacing } from '@/lib/theme';
 import type { Party, ProfileStats, Rating, RatingRole } from '@/lib/types';
 
 interface Draft {
@@ -21,13 +24,36 @@ type State =
   | { kind: 'blocked'; title: string; subtitle: string }
   | { kind: 'ready'; party: Party; role: RatingRole; people: ProfileStats[] };
 
+function Star({ n, active, onPress }: { n: number; active: boolean; onPress: () => void }) {
+  const scale = useSharedValue(1);
+  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const press = () => {
+    scale.value = withSequence(withTiming(1.35, { duration: 110 }), withSpring(1, { damping: 8, stiffness: 220 }));
+    onPress();
+  };
+  return (
+    <Pressable onPress={press} hitSlop={6} accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}>
+      <Animated.View style={anim}>
+        <Ionicons
+          name={active ? 'star' : 'star-outline'}
+          size={36}
+          color={active ? colors.star : colors.textMuted + '88'}
+          style={active ? neonText(colors.star) : undefined}
+        />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 function Stars({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const pick = (n: number) => {
+    Haptics.selectionAsync().catch(() => {});
+    onChange(n);
+  };
   return (
     <View style={styles.stars}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Pressable key={n} onPress={() => onChange(n)} hitSlop={6} accessibilityLabel={`${n} étoile${n > 1 ? 's' : ''}`}>
-          <Text style={[styles.star, { color: n <= value ? colors.star : colors.border }]}>★</Text>
-        </Pressable>
+        <Star key={n} n={n} active={n <= value} onPress={() => pick(n)} />
       ))}
     </View>
   );
@@ -90,7 +116,7 @@ export default function RateScreen() {
       } else {
         setState({
           kind: 'blocked',
-          title: '🔒 Pas possible',
+          title: 'Pas possible',
           subtitle: 'Seuls les participant·es accepté·es et les organisateurs peuvent noter cette fête.',
         });
         return;
@@ -148,6 +174,7 @@ export default function RateScreen() {
     try {
       const { error } = await supabase.from('ratings').upsert(rows, { onConflict: 'party_id,rater_id,ratee_id,role' });
       if (error) throw error;
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       Alert.alert('Merci ! ⭐', 'Tes notes ont été enregistrées.', [
         { text: 'OK', onPress: () => (router.canGoBack() ? router.back() : undefined) },
       ]);
@@ -186,9 +213,11 @@ export default function RateScreen() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: role === 'organizer' ? 'Noter les orgas' : 'Noter les invité·es' }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>{party.title}</Text>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+        <ScrollView style={styles.transparent} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <NeonTitle color={colors.star} size={font.title + 4} style={styles.title}>
+            {party.title.toUpperCase()}
+          </NeonTitle>
           <Text style={styles.muted}>
             {role === 'organizer'
               ? 'Comment s’est passée la fête ? Note le ou les organisateurs.'
@@ -204,7 +233,7 @@ export default function RateScreen() {
             people.map((person) => {
               const d = drafts[person.id] ?? { score: 0, comment: '', saved: false };
               return (
-                <View key={person.id} style={styles.card}>
+                <GlowCard key={person.id} color={d.saved ? colors.like : d.score > 0 ? colors.star : colors.secondary} style={styles.card}>
                   <Pressable
                     style={styles.personRow}
                     onPress={() => router.push({ pathname: '/user/[id]', params: { id: person.id } })}
@@ -223,7 +252,10 @@ export default function RateScreen() {
                         </Text>
                         {role === 'organizer' ? <OrganizerBadge /> : null}
                       </View>
-                      {d.saved ? <Text style={styles.saved}>✓ Déjà noté·e — tu peux modifier</Text> : null}
+                      {d.saved ? <View style={styles.savedRow}>
+                          <Ionicons name="checkmark-circle" size={13} color={colors.like} />
+                          <Text style={styles.saved}>Déjà noté·e — tu peux modifier</Text>
+                        </View> : null}
                     </View>
                   </Pressable>
                   <Stars value={d.score} onChange={(v) => update(person.id, { score: v })} />
@@ -235,7 +267,7 @@ export default function RateScreen() {
                     multiline
                     style={{ minHeight: 60 }}
                   />
-                </View>
+                </GlowCard>
               );
             })
           )}
@@ -248,24 +280,19 @@ export default function RateScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1, backgroundColor: 'transparent' },
+  transparent: { backgroundColor: 'transparent' },
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-  title: { color: colors.text, fontSize: font.title, fontWeight: '800' },
+  title: { letterSpacing: 2 },
   muted: { color: colors.textMuted, fontSize: font.small },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
+  card: { padding: spacing.md, gap: spacing.sm },
   personRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceAlt },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceAlt, borderWidth: 1.5, borderColor: colors.secondary },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
-  avatarLetter: { color: colors.text, fontWeight: '700', fontSize: font.title },
+  avatarLetter: { color: colors.text, fontWeight: '800', fontSize: font.title },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  name: { color: colors.text, fontSize: font.body, fontWeight: '700', flexShrink: 1 },
-  saved: { color: colors.like, fontSize: 12 },
-  stars: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', paddingVertical: spacing.xs },
-  star: { fontSize: 36 },
+  name: { color: colors.text, fontSize: font.body, fontWeight: '800', flexShrink: 1 },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  saved: { color: colors.like, fontSize: 12, fontWeight: '600' },
+  stars: { flexDirection: 'row', gap: spacing.md, justifyContent: 'center', paddingVertical: spacing.sm },
 });

@@ -1,13 +1,14 @@
 // Conversation privée dans le cadre d'une fête : entre un membre et un organisateur
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChatView, type ChatSender } from '@/components/ChatView';
-import { Button, EmptyState, Loading, OrganizerBadge, Screen } from '@/components/ui';
+import { Button, EmptyState, LaserLine, Loading, OrganizerBadge, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, spacing } from '@/lib/theme';
+import { colors, font, neonText, spacing } from '@/lib/theme';
 import type { DirectMessage, ProfileStats } from '@/lib/types';
 
 function first(v: string | string[] | undefined): string | undefined {
@@ -157,7 +158,7 @@ export default function DirectMessageScreen() {
     return (
       <Screen edges={[]}>
         <Stack.Screen options={{ title: 'Message privé' }} />
-        <EmptyState title="🔒 Pas possible" subtitle={access.reason}>
+        <EmptyState title="Pas possible" subtitle={access.reason}>
           {partyId ? (
             <Button
               title="Voir la fête"
@@ -173,17 +174,24 @@ export default function DirectMessageScreen() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: otherName }} />
-      <Pressable style={styles.banner} onPress={openProfile}>
+      <Pressable style={({ pressed }) => [styles.banner, pressed && { opacity: 0.85 }]} onPress={openProfile}>
         <View style={styles.bannerRow}>
-          <Text style={styles.bannerName} numberOfLines={1}>
+          <Text
+            style={[styles.bannerName, access.otherOrga && [{ color: colors.secondary }, neonText(colors.secondary)]]}
+            numberOfLines={1}
+          >
             {otherName}
           </Text>
           {access.otherOrga ? <OrganizerBadge /> : null}
         </View>
-        <Text style={styles.bannerSub} numberOfLines={1}>
-          🔒 Conversation privée · {partyTitle}
-        </Text>
+        <View style={styles.bannerRow}>
+          <Ionicons name="lock-closed" size={11} color={colors.accent} />
+          <Text style={styles.bannerSub} numberOfLines={1}>
+            CONVERSATION PRIVÉE · {partyTitle.toUpperCase()}
+          </Text>
+        </View>
       </Pressable>
+      <LaserLine />
       <ChatView messages={messages} currentUserId={userId} senders={senders} onSend={onSend} onPressSender={() => openProfile()} />
     </Screen>
   );
@@ -193,12 +201,10 @@ const styles = StyleSheet.create({
   banner: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
-    gap: 2,
+    backgroundColor: colors.surface + 'CC',
+    gap: 3,
   },
   bannerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  bannerName: { color: colors.text, fontSize: font.body, fontWeight: '700', flexShrink: 1 },
-  bannerSub: { color: colors.textMuted, fontSize: 12 },
+  bannerName: { color: colors.text, fontSize: font.body, fontWeight: '900', letterSpacing: 0.5, flexShrink: 1 },
+  bannerSub: { color: colors.accent, fontSize: 10, fontWeight: '800', letterSpacing: 1.5, flexShrink: 1 },
 });

@@ -1,5 +1,7 @@
 // Détail d'une fête : infos publiques, mon statut, infos privées si je suis membre
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
@@ -16,12 +18,12 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Button, Chip, EmptyState, Loading, OrganizerBadge, Screen, SectionTitle } from '@/components/ui';
+import { Button, Chip, EmptyState, GlowCard, LaserLine, Loading, NeonTitle, OrganizerBadge, Screen, SectionTitle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { partyTypeLabel } from '@/lib/constants';
 import { errorMessage, formatPartyDate, formatRating } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { Application, Party, PartySecrets, ProfileStats } from '@/lib/types';
 
 interface Data {
@@ -34,6 +36,8 @@ interface Data {
   secrets: PartySecrets | null;
 }
 
+const HERO_OVERLAP = spacing.xxl;
+
 function Photos({ photos }: { photos: string[] }) {
   const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
@@ -42,7 +46,14 @@ function Photos({ photos }: { photos: string[] }) {
   if (photos.length === 0) {
     return (
       <View style={[styles.noPhoto, { width, height: Math.round(width * 0.6) }]}>
-        <Text style={{ fontSize: 56 }}>🎉</Text>
+        <LinearGradient
+          colors={[colors.secondary + '55', colors.primary + '22', colors.bg]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <Ionicons name="musical-notes" size={64} color={colors.primary} style={neonText(colors.primary)} />
+        <LinearGradient pointerEvents="none" colors={gradients.cardFade} style={styles.heroFade} />
       </View>
     );
   }
@@ -59,10 +70,12 @@ function Photos({ photos }: { photos: string[] }) {
           <Image key={`${uri}-${i}`} source={{ uri }} style={{ width, height }} contentFit="cover" transition={150} />
         ))}
       </ScrollView>
+      {/* Fondu vers le noir du club */}
+      <LinearGradient pointerEvents="none" colors={gradients.cardFade} style={styles.heroFade} />
       {photos.length > 1 ? (
         <View style={styles.dots} pointerEvents="none">
           {photos.map((_, i) => (
-            <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+            <View key={i} style={[styles.dot, i === index && [styles.dotActive, neonGlow(colors.primary, 0.5)]]} />
           ))}
         </View>
       ) : null}
@@ -279,74 +292,107 @@ export default function PartyDetailScreen() {
   const goDm = (uid: string) => router.push({ pathname: '/party/[id]/dm/[userId]', params: { id: party.id, userId: uid } });
   const goUser = (uid: string) => router.push({ pathname: '/user/[id]', params: { id: uid } });
 
+  const statusColor =
+    myApp?.status === 'accepted' ? colors.like : myApp?.status === 'rejected' ? colors.nope : colors.accent;
+
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: party.title }} />
       <ScrollView
+        style={styles.transparent}
         contentContainerStyle={{ paddingBottom: spacing.xxl }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} progressBackgroundColor={colors.surface} />}
       >
         <Photos photos={party.photos} />
 
         <View style={styles.body}>
           {party.status !== 'open' ? (
-            <View style={[styles.banner, { borderColor: colors.danger }]}>
+            <View style={[styles.banner, neonGlow(colors.danger, 0.35)]}>
+              <Ionicons name={party.status === 'cancelled' ? 'close-circle' : 'pause-circle'} size={20} color={colors.danger} />
               <Text style={styles.bannerText}>
-                {party.status === 'cancelled' ? '❌ Cette fête est annulée.' : '⏸️ Les candidatures sont closes.'}
+                {party.status === 'cancelled' ? 'Cette fête est annulée.' : 'Les candidatures sont closes.'}
               </Text>
             </View>
           ) : null}
 
-          <Text style={styles.title}>{party.title}</Text>
+          <NeonTitle color={colors.primary} size={font.h1} style={styles.title}>
+            {party.title.toUpperCase()}
+          </NeonTitle>
+          <LaserLine />
           <View style={styles.chips}>
-            <Chip label={partyTypeLabel(party.party_type)} />
-            {party.min_age ? <Chip label={`${party.min_age}+ ans`} /> : null}
+            <Chip label={partyTypeLabel(party.party_type)} selected color={colors.secondary} />
+            {party.min_age ? <Chip label={`${party.min_age}+ ans`} selected color={colors.accent} /> : null}
+            {full ? <Chip label="COMPLET" selected color={colors.nope} /> : null}
           </View>
 
-          <View style={styles.infoBox}>
-            <Text style={styles.info}>📅 {formatPartyDate(party.starts_at)}</Text>
-            {party.ends_at ? <Text style={styles.info}>🏁 Fin : {formatPartyDate(party.ends_at)}</Text> : null}
-            <Text style={styles.info}>📍 {party.city} <Text style={styles.muted}>(lieu exact révélé aux accepté·es)</Text></Text>
-            <Text style={styles.info}>
-              👥 {acceptedCount} / {party.max_guests} accepté·es{full ? ' · COMPLET' : ''}
-            </Text>
-          </View>
+          <GlowCard color={colors.accent} style={styles.infoBox}>
+            <View style={styles.infoRow}>
+              <Ionicons name="calendar-outline" size={18} color={colors.accent} />
+              <Text style={styles.info}>{formatPartyDate(party.starts_at)}</Text>
+            </View>
+            {party.ends_at ? (
+              <View style={styles.infoRow}>
+                <Ionicons name="flag-outline" size={18} color={colors.accent} />
+                <Text style={styles.info}>Fin : {formatPartyDate(party.ends_at)}</Text>
+              </View>
+            ) : null}
+            <View style={styles.infoRow}>
+              <Ionicons name="location-outline" size={18} color={colors.accent} />
+              <Text style={styles.info}>
+                {party.city} <Text style={styles.muted}>(lieu exact révélé aux accepté·es)</Text>
+              </Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="people-outline" size={18} color={colors.accent} />
+              <Text style={styles.info}>
+                {acceptedCount} / {party.max_guests} accepté·es{full ? ' · COMPLET' : ''}
+              </Text>
+            </View>
+          </GlowCard>
 
           {party.description ? <Text style={styles.description}>{party.description}</Text> : null}
 
           {/* ---------- Mon statut ---------- */}
           {isOrga ? (
             <View style={styles.actions}>
-              <Text style={styles.statusText}>👑 Tu organises cette fête</Text>
+              <View style={styles.orgaHead}>
+                <Ionicons name="sparkles" size={20} color={colors.secondary} style={neonText(colors.secondary)} />
+                <Text style={[styles.statusText, neonText(colors.secondary)]}>Tu organises cette fête</Text>
+              </View>
               <Button
                 title={pendingCount > 0 ? `Candidats (${pendingCount} en attente)` : 'Candidats'}
                 onPress={() => router.push({ pathname: '/party/[id]/applicants', params: { id: party.id } })}
               />
-              <Button title="💬 Chat de la fête" variant="secondary" onPress={goChat} />
+              <Button title="Chat de la fête" variant="secondary" onPress={goChat} />
               <Button
-                title="✏️ Modifier"
+                title="Modifier"
                 variant="ghost"
                 onPress={() => router.push({ pathname: '/party/[id]/edit', params: { id: party.id } })}
               />
             </View>
           ) : myApp ? (
             <View style={styles.actions}>
-              <View
-                style={[
-                  styles.statusPill,
-                  {
-                    borderColor:
-                      myApp.status === 'accepted' ? colors.like : myApp.status === 'rejected' ? colors.nope : colors.accent,
-                  },
-                ]}
-              >
-                <Text style={styles.statusText}>
-                  {myApp.status === 'accepted'
-                    ? 'Acceptée 🎉'
-                    : myApp.status === 'rejected'
-                      ? 'Refusée 😔'
-                      : 'En attente ⏳'}
-                </Text>
+              <View style={[styles.statusPill, { borderColor: statusColor }, neonGlow(statusColor, 0.4)]}>
+                <View style={styles.statusHead}>
+                  <Ionicons
+                    name={
+                      myApp.status === 'accepted'
+                        ? 'checkmark-circle'
+                        : myApp.status === 'rejected'
+                          ? 'close-circle'
+                          : 'hourglass-outline'
+                    }
+                    size={22}
+                    color={statusColor}
+                  />
+                  <Text style={[styles.statusText, { color: statusColor }, neonText(statusColor)]}>
+                    {myApp.status === 'accepted'
+                      ? 'Acceptée 🎉'
+                      : myApp.status === 'rejected'
+                        ? 'Refusée'
+                        : 'En attente'}
+                  </Text>
+                </View>
                 <Text style={styles.muted}>
                   {myApp.status === 'accepted'
                     ? 'Tu fais partie de la fête !'
@@ -377,41 +423,63 @@ export default function PartyDetailScreen() {
             </View>
           ) : null}
 
-          {/* ---------- Infos privées ---------- */}
+          {/* ---------- Infos privées : pass VIP ---------- */}
           {isMember ? (
-            <View style={styles.secretBox}>
-              <Text style={styles.secretTitle}>🔒 Infos privées</Text>
-              {secrets ? (
-                <>
-                  <Text style={styles.secretLabel}>Adresse</Text>
-                  <Text style={styles.secretText} selectable>
-                    {secrets.address.trim() || 'Pas encore renseignée'}
-                  </Text>
-                  {secrets.private_details.trim() ? (
-                    <>
-                      <Text style={styles.secretLabel}>Détails</Text>
-                      <Text style={styles.secretText} selectable>
-                        {secrets.private_details}
-                      </Text>
-                    </>
-                  ) : null}
-                  {secrets.address.trim() || (secrets.exact_lat != null && secrets.exact_lng != null) ? (
-                    <Button title="🗺️ Ouvrir dans Maps" variant="ghost" onPress={() => openMaps(secrets)} />
-                  ) : null}
-                </>
-              ) : (
-                <Text style={styles.muted}>Aucune info privée pour l’instant.</Text>
-              )}
-              {!isOrga ? <Button title="💬 Rejoindre le chat" onPress={goChat} /> : null}
-              {isAccepted ? (
-                <Button title="Quitter la fête" variant="ghost" loading={busy} onPress={() => withdraw(true)} />
-              ) : null}
+            <View style={[styles.ticketShell, neonGlow(colors.like, 0.45)]}>
+              <View style={styles.ticket}>
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={[colors.like + '1F', 'transparent', colors.secondary + '1A']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.ticketHead}>
+                  <Ionicons name="lock-closed" size={18} color={colors.like} style={neonText(colors.like)} />
+                  <Text style={styles.secretTitle}>INFOS PRIVÉES</Text>
+                  <View style={styles.vipTag}>
+                    <Ionicons name="ticket-outline" size={12} color={colors.bg} />
+                    <Text style={styles.vipTagText}>VIP PASS</Text>
+                  </View>
+                </View>
+                {/* Ligne de découpe du ticket */}
+                <View style={styles.ticketCut}>
+                  <View style={[styles.notch, styles.notchLeft]} />
+                  <View style={styles.ticketDash} />
+                  <View style={[styles.notch, styles.notchRight]} />
+                </View>
+                {secrets ? (
+                  <>
+                    <Text style={styles.secretLabel}>ADRESSE</Text>
+                    <Text style={styles.secretText} selectable>
+                      {secrets.address.trim() || 'Pas encore renseignée'}
+                    </Text>
+                    {secrets.private_details.trim() ? (
+                      <>
+                        <Text style={styles.secretLabel}>DÉTAILS</Text>
+                        <Text style={styles.secretText} selectable>
+                          {secrets.private_details}
+                        </Text>
+                      </>
+                    ) : null}
+                    {secrets.address.trim() || (secrets.exact_lat != null && secrets.exact_lng != null) ? (
+                      <Button title="Ouvrir dans Maps" variant="ghost" onPress={() => openMaps(secrets)} />
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={styles.muted}>Aucune info privée pour l’instant.</Text>
+                )}
+                {!isOrga ? <Button title="Rejoindre le chat" onPress={goChat} /> : null}
+                {isAccepted ? (
+                  <Button title="Quitter la fête" variant="ghost" loading={busy} onPress={() => withdraw(true)} />
+                ) : null}
+              </View>
             </View>
           ) : null}
 
           {isMember && started ? (
             <Button
-              title="⭐ Noter"
+              title="★ Noter"
               variant="secondary"
               onPress={() => router.push({ pathname: '/party/[id]/rate', params: { id: party.id } })}
               style={{ marginTop: spacing.md }}
@@ -421,7 +489,11 @@ export default function PartyDetailScreen() {
           {/* ---------- Organisateurs ---------- */}
           <SectionTitle>{organizers.length > 1 ? 'Organisateurs' : 'Organisateur'}</SectionTitle>
           {organizers.map((o) => (
-            <Pressable key={o.id} style={styles.orgRow} onPress={() => goUser(o.id)}>
+            <Pressable
+              key={o.id}
+              style={({ pressed }) => [styles.orgRow, pressed && { opacity: 0.85 }]}
+              onPress={() => goUser(o.id)}
+            >
               {o.photos[0] ? (
                 <Image source={{ uri: o.photos[0] }} style={styles.orgAvatar} contentFit="cover" />
               ) : (
@@ -440,8 +512,9 @@ export default function PartyDetailScreen() {
                 <Text style={styles.muted}>{formatRating(o.organizer_rating, o.organizer_rating_count)}</Text>
               </View>
               {isMember && o.id !== userId ? (
-                <Pressable style={styles.dmBtn} onPress={() => goDm(o.id)}>
-                  <Text style={styles.dmBtnText}>✉️ Message privé</Text>
+                <Pressable style={({ pressed }) => [styles.dmBtn, pressed && { opacity: 0.8 }]} onPress={() => goDm(o.id)}>
+                  <Ionicons name="mail-outline" size={14} color={colors.secondary} />
+                  <Text style={styles.dmBtnText}>PRIVÉ</Text>
                 </Pressable>
               ) : null}
             </Pressable>
@@ -453,68 +526,106 @@ export default function PartyDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  noPhoto: { backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  transparent: { backgroundColor: 'transparent' },
+  noPhoto: { backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  heroFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%' },
   dots: {
     position: 'absolute',
-    bottom: spacing.md,
+    bottom: HERO_OVERLAP + spacing.md,
     left: 0,
     right: 0,
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 6,
   },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.4)' },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.text + '66' },
   dotActive: { backgroundColor: colors.primary, width: 18 },
-  body: { padding: spacing.lg, gap: spacing.md },
-  banner: { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, backgroundColor: colors.surface },
-  bannerText: { color: colors.text, fontWeight: '700' },
-  title: { color: colors.text, fontSize: font.h1, fontWeight: '900' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  infoBox: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
+  body: { padding: spacing.lg, gap: spacing.md, marginTop: -HERO_OVERLAP },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    backgroundColor: colors.danger + '1A',
   },
-  info: { color: colors.text, fontSize: font.body },
+  bannerText: { color: colors.text, fontWeight: '800', letterSpacing: 0.5, flexShrink: 1 },
+  title: { letterSpacing: 2, lineHeight: font.h1 + 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  infoBox: { padding: spacing.md, gap: spacing.sm },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  info: { color: colors.text, fontSize: font.body, flexShrink: 1 },
   muted: { color: colors.textMuted, fontSize: font.small },
-  description: { color: colors.text, fontSize: font.body, lineHeight: 22 },
+  description: { color: colors.text, fontSize: font.body, lineHeight: 22, opacity: 0.92 },
   actions: { gap: spacing.sm, marginTop: spacing.sm },
+  orgaHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },
   statusPill: {
     borderWidth: 1,
     borderRadius: radius.md,
     padding: spacing.md,
-    backgroundColor: colors.surface,
-    gap: 2,
+    backgroundColor: colors.surface + 'E6',
+    gap: spacing.xs,
   },
-  statusText: { color: colors.text, fontSize: font.title, fontWeight: '800' },
+  statusHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  statusText: { color: colors.text, fontSize: font.title, fontWeight: '900', letterSpacing: 0.5 },
   swipeRow: { flexDirection: 'row', gap: spacing.sm },
-  secretBox: {
-    marginTop: spacing.md,
-    borderWidth: 1,
+  ticketShell: { marginTop: spacing.md, borderRadius: radius.lg },
+  ticket: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
     borderColor: colors.like,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(57,255,136,0.06)',
+    backgroundColor: colors.surface + 'F2',
     padding: spacing.lg,
     gap: spacing.sm,
+    overflow: 'hidden',
   },
-  secretTitle: { color: colors.like, fontSize: font.title, fontWeight: '800' },
-  secretLabel: { color: colors.textMuted, fontSize: font.small, fontWeight: '700', marginTop: spacing.xs },
-  secretText: { color: colors.text, fontSize: font.body },
-  orgRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
-  orgAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceAlt },
+  ticketHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  secretTitle: { flex: 1, color: colors.like, fontSize: font.body + 1, fontWeight: '900', letterSpacing: 2, ...neonText(colors.like) },
+  vipTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.like,
+    borderRadius: radius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  vipTagText: { color: colors.bg, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  ticketCut: { flexDirection: 'row', alignItems: 'center', marginHorizontal: -spacing.lg, marginVertical: spacing.xs },
+  ticketDash: { flex: 1, borderTopWidth: 1, borderStyle: 'dashed', borderColor: colors.like + '88', marginHorizontal: spacing.xs },
+  notch: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.like },
+  notchLeft: { marginLeft: -9 },
+  notchRight: { marginRight: -9 },
+  secretLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 2, marginTop: spacing.xs },
+  secretText: { color: colors.text, fontSize: font.body, fontWeight: '600' },
+  orgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface + 'B3',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  orgAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceAlt, borderWidth: 1.5, borderColor: colors.secondary },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
-  avatarLetter: { color: colors.text, fontWeight: '700', fontSize: font.title },
+  avatarLetter: { color: colors.text, fontWeight: '800', fontSize: font.title },
   orgNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  orgName: { color: colors.text, fontSize: font.body, fontWeight: '700', flexShrink: 1 },
+  orgName: { color: colors.text, fontSize: font.body, fontWeight: '800', flexShrink: 1 },
   dmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
     borderColor: colors.secondary,
+    backgroundColor: colors.secondary + '1F',
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  dmBtnText: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  dmBtnText: { color: colors.text, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
 });

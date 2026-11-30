@@ -1,12 +1,14 @@
 // Profil public d'un·e utilisateur·rice + derniers avis reçus
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { ProfileCard } from '@/components/ProfileCard';
-import { Button, EmptyState, Loading, Screen } from '@/components/ui';
+import { Button, EmptyState, GlowCard, Loading, Screen } from '@/components/ui';
 import { errorMessage } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { ProfileStats, Rating } from '@/lib/types';
 
 type Tab = 'profile' | 'ratings';
@@ -16,28 +18,36 @@ const dateFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short
 function Stars({ score }: { score: number }) {
   const s = Math.max(0, Math.min(5, Math.round(score)));
   return (
-    <Text style={styles.stars} accessibilityLabel={`${s} étoiles sur 5`}>
-      {'★'.repeat(s)}
-      <Text style={styles.starsOff}>{'★'.repeat(5 - s)}</Text>
-    </Text>
+    <View style={styles.stars} accessible accessibilityLabel={`${s} étoiles sur 5`}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Ionicons
+          key={i}
+          name={i < s ? 'star' : 'star-outline'}
+          size={16}
+          color={i < s ? colors.star : colors.border}
+          style={i < s ? neonText(colors.star) : undefined}
+        />
+      ))}
+    </View>
   );
 }
 
 function RatingRow({ rating }: { rating: Rating }) {
   const isOrga = rating.role === 'organizer';
+  const roleColor = isOrga ? colors.secondary : colors.primary;
   return (
-    <View style={styles.rating}>
+    <GlowCard color={roleColor} style={styles.rating}>
       <View style={styles.ratingHead}>
         <Stars score={rating.score} />
-        <View style={[styles.roleBadge, { borderColor: isOrga ? colors.secondary : colors.primary }]}>
-          <Text style={[styles.roleText, { color: isOrga ? colors.secondary : colors.primary }]}>
-            {isOrga ? 'en tant qu’orga' : 'en tant que participant·e'}
+        <View style={[styles.roleBadge, { borderColor: roleColor, backgroundColor: roleColor + '1F' }]}>
+          <Text style={[styles.roleText, { color: roleColor }]}>
+            {(isOrga ? 'en tant qu’orga' : 'en tant que participant·e').toUpperCase()}
           </Text>
         </View>
       </View>
       {rating.comment?.trim() ? <Text style={styles.comment}>« {rating.comment.trim()} »</Text> : null}
       <Text style={styles.date}>{dateFmt.format(new Date(rating.created_at))}</Text>
-    </View>
+    </GlowCard>
   );
 }
 
@@ -111,12 +121,20 @@ export default function UserProfileScreen() {
       <Stack.Screen options={{ title: profile.display_name || 'Profil' }} />
 
       <View style={styles.tabs}>
-        <Pressable style={[styles.tab, tab === 'profile' && styles.tabActive]} onPress={() => setTab('profile')}>
-          <Text style={[styles.tabText, tab === 'profile' && styles.tabTextActive]}>Profil</Text>
+        <Pressable style={[styles.tab, tab === 'profile' && styles.tabActiveShell]} onPress={() => setTab('profile')}>
+          {tab === 'profile' ? (
+            <LinearGradient colors={gradients.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.tabGradient]} />
+          ) : null}
+          <Ionicons name="person" size={14} color={tab === 'profile' ? colors.primaryText : colors.textMuted} />
+          <Text style={[styles.tabText, tab === 'profile' && styles.tabTextActive]}>PROFIL</Text>
         </Pressable>
-        <Pressable style={[styles.tab, tab === 'ratings' && styles.tabActive]} onPress={() => setTab('ratings')}>
+        <Pressable style={[styles.tab, tab === 'ratings' && styles.tabActiveShell]} onPress={() => setTab('ratings')}>
+          {tab === 'ratings' ? (
+            <LinearGradient colors={gradients.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.tabGradient]} />
+          ) : null}
+          <Ionicons name="star" size={14} color={tab === 'ratings' ? colors.primaryText : colors.textMuted} />
           <Text style={[styles.tabText, tab === 'ratings' && styles.tabTextActive]}>
-            Avis{ratings.length > 0 ? ` (${ratings.length})` : ''}
+            AVIS{ratings.length > 0 ? ` (${ratings.length})` : ''}
           </Text>
         </Pressable>
       </View>
@@ -133,7 +151,7 @@ export default function UserProfileScreen() {
           contentContainerStyle={ratings.length === 0 ? { flexGrow: 1 } : styles.list}
           ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
           ListHeaderComponent={
-            ratings.length > 0 ? <Text style={styles.listHeader}>Les 10 derniers avis reçus</Text> : undefined
+            ratings.length > 0 ? <Text style={styles.listHeader}>LES 10 DERNIERS AVIS REÇUS</Text> : undefined
           }
           ListEmptyComponent={
             <EmptyState title="Pas encore d’avis" subtitle="Les avis apparaissent après les fêtes, laissés par les orgas et les participant·es." />
@@ -152,28 +170,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.secondary + '66',
     padding: 4,
   },
-  tab: { flex: 1, paddingVertical: spacing.sm, borderRadius: radius.pill, alignItems: 'center' },
-  tabActive: { backgroundColor: colors.primary },
-  tabText: { color: colors.textMuted, fontWeight: '700', fontSize: font.body },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabActiveShell: { backgroundColor: colors.primary, ...neonGlow(colors.primary, 0.6) },
+  tabGradient: { borderRadius: radius.pill },
+  tabText: { color: colors.textMuted, fontWeight: '900', fontSize: font.small, letterSpacing: 2 },
   tabTextActive: { color: colors.primaryText },
   list: { padding: spacing.lg, paddingTop: spacing.sm },
-  listHeader: { color: colors.textMuted, fontSize: font.small, fontWeight: '700', marginBottom: spacing.md },
-  rating: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
+  listHeader: { color: colors.accent, fontSize: 11, fontWeight: '900', letterSpacing: 3, marginBottom: spacing.md, ...neonText(colors.accent) },
+  rating: { gap: spacing.sm },
   ratingHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
-  stars: { color: colors.star, fontSize: 18, letterSpacing: 1 },
-  starsOff: { color: colors.border },
+  stars: { flexDirection: 'row', gap: 2 },
   roleBadge: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: 2 },
-  roleText: { fontSize: 11, fontWeight: '800' },
+  roleText: { fontSize: 9, fontWeight: '900', letterSpacing: 1 },
   comment: { color: colors.text, fontSize: font.body, lineHeight: 21, fontStyle: 'italic' },
   date: { color: colors.textMuted, fontSize: font.small },
 });

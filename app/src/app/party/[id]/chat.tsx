@@ -1,15 +1,16 @@
 // Chat de groupe d'une fête : réservé aux organisateurs et aux participants acceptés
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatView, type ChatSender } from '@/components/ChatView';
-import { Button, EmptyState, Loading, OrganizerBadge, Screen } from '@/components/ui';
+import { Button, EmptyState, LaserLine, Loading, NeonTitle, OrganizerBadge, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { errorMessage, formatRating } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { Message, ProfileStats } from '@/lib/types';
 
 interface Member {
@@ -160,7 +161,7 @@ export default function PartyChatScreen() {
       <Screen edges={[]}>
         <Stack.Screen options={{ title: 'Chat' }} />
         <EmptyState
-          title="🔒 Chat réservé"
+          title="Chat réservé"
           subtitle="Seuls les organisateurs et les personnes acceptées à cette fête peuvent accéder au chat."
         >
           <Button title="Voir la fête" variant="ghost" onPress={() => router.replace({ pathname: '/party/[id]', params: { id: partyId } })} />
@@ -175,8 +176,14 @@ export default function PartyChatScreen() {
         options={{
           title,
           headerRight: () => (
-            <Pressable onPress={() => setShowMembers(true)} hitSlop={10} style={styles.headerBtn}>
-              <Text style={styles.headerBtnText}>Membres ({members.length})</Text>
+            <Pressable
+              onPress={() => setShowMembers(true)}
+              hitSlop={10}
+              accessibilityLabel={`Membres (${members.length})`}
+              style={({ pressed }) => [styles.headerBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Ionicons name="people" size={16} color={colors.accent} />
+              <Text style={styles.headerBtnText}>{members.length}</Text>
             </Pressable>
           ),
         }}
@@ -191,9 +198,12 @@ export default function PartyChatScreen() {
 
       <Modal visible={showMembers} animationType="slide" transparent onRequestClose={() => setShowMembers(false)}>
         <Pressable style={styles.backdrop} onPress={() => setShowMembers(false)} />
-        <SafeAreaView edges={['bottom']} style={styles.sheet}>
+        <SafeAreaView edges={['bottom']} style={[styles.sheet, neonGlow(colors.secondary, 0.6)]}>
+          <LaserLine style={styles.sheetLaser} />
           <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>Membres de la fête</Text>
+          <NeonTitle color={colors.secondary} size={font.title} style={styles.sheetTitle}>
+            MEMBRES DE LA FÊTE
+          </NeonTitle>
           <FlatList
             data={members}
             keyExtractor={(m) => m.id}
@@ -202,22 +212,22 @@ export default function PartyChatScreen() {
               const me = item.id === userId;
               return (
                 <Pressable
-                  style={styles.memberRow}
+                  style={({ pressed }) => [styles.memberRow, pressed && { opacity: 0.8 }]}
                   onPress={() => {
                     setShowMembers(false);
                     openProfile(item.id);
                   }}
                 >
                   {item.photo ? (
-                    <Image source={{ uri: item.photo }} style={styles.memberAvatar} contentFit="cover" />
+                    <Image source={{ uri: item.photo }} style={[styles.memberAvatar, item.isOrganizer && styles.memberAvatarOrga]} contentFit="cover" />
                   ) : (
-                    <View style={[styles.memberAvatar, styles.avatarFallback]}>
+                    <View style={[styles.memberAvatar, item.isOrganizer && styles.memberAvatarOrga, styles.avatarFallback]}>
                       <Text style={styles.avatarLetter}>{item.name.charAt(0).toUpperCase()}</Text>
                     </View>
                   )}
                   <View style={{ flex: 1, gap: 2 }}>
                     <View style={styles.memberNameRow}>
-                      <Text style={[styles.memberName, item.isOrganizer && { color: colors.secondary }]} numberOfLines={1}>
+                      <Text style={[styles.memberName, item.isOrganizer && [{ color: colors.secondary }, neonText(colors.secondary)]]} numberOfLines={1}>
                         {item.name}
                         {me ? ' (toi)' : ''}
                       </Text>
@@ -237,7 +247,8 @@ export default function PartyChatScreen() {
                         openDm(item.id);
                       }}
                     >
-                      <Text style={styles.dmBtnText}>✉️ Privé</Text>
+                      <Ionicons name="mail-outline" size={14} color={colors.secondary} />
+                      <Text style={styles.dmBtnText}>PRIVÉ</Text>
                     </Pressable>
                   ) : null}
                 </Pressable>
@@ -251,40 +262,64 @@ export default function PartyChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  headerBtn: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  headerBtnText: { color: colors.accent, fontWeight: '700', fontSize: font.small },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
+  headerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accent + '14',
+  },
+  headerBtnText: { color: colors.accent, fontWeight: '800', fontSize: font.small, letterSpacing: 0.5 },
+  backdrop: { flex: 1, backgroundColor: colors.bg + 'B3' },
   sheet: {
     maxHeight: '75%',
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderTopWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.secondary + '88',
     paddingHorizontal: spacing.lg,
+    overflow: 'hidden',
   },
+  sheetLaser: { position: 'absolute', top: 0, left: 0, right: 0 },
   sheetHandle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.border,
+    backgroundColor: colors.secondary,
     marginTop: spacing.sm,
   },
-  sheetTitle: { color: colors.text, fontSize: font.title, fontWeight: '800', marginVertical: spacing.md },
-  memberRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
-  memberAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceAlt },
+  sheetTitle: { letterSpacing: 2, marginVertical: spacing.md },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '88',
+  },
+  memberAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border },
+  memberAvatarOrga: { borderColor: colors.secondary, borderWidth: 1.5 },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
-  avatarLetter: { color: colors.text, fontWeight: '700', fontSize: font.body },
+  avatarLetter: { color: colors.text, fontWeight: '800', fontSize: font.body },
   memberNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  memberName: { color: colors.text, fontSize: font.body, fontWeight: '700', flexShrink: 1 },
+  memberName: { color: colors.text, fontSize: font.body, fontWeight: '800', flexShrink: 1 },
   memberSub: { color: colors.textMuted, fontSize: 12 },
   dmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
     borderColor: colors.secondary,
+    backgroundColor: colors.secondary + '1F',
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  dmBtnText: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  dmBtnText: { color: colors.text, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
 });

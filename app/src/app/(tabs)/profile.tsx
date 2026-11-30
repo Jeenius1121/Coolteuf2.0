@@ -1,14 +1,16 @@
 // Onglet « Profil » : ma carte, modifier, mises à jour, version, déconnexion
+import { Ionicons } from '@expo/vector-icons';
 import * as Application from 'expo-application';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { ProfileCard } from '@/components/ProfileCard';
-import { Button, EmptyState, Loading, Screen } from '@/components/ui';
+import { Button, EmptyState, Loading, NeonTitle, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { errorMessage } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { ProfileStats } from '@/lib/types';
 import { checkForUpdate, currentBuild, requestManualUpdateCheck, updatesSupported } from '@/lib/updater';
 
@@ -111,22 +113,34 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} />}
       >
-        <Text style={styles.h1}>Mon profil</Text>
+        <View style={{ gap: spacing.xs }}>
+          <Text style={styles.kicker}>TA CARTE D’ENTRÉE</Text>
+          <NeonTitle style={styles.h1}>MON PROFIL</NeonTitle>
+        </View>
 
         {incomplete ? (
-          <Pressable style={styles.banner} onPress={() => router.push('/profile/edit')}>
-            <Text style={styles.bannerTitle}>Complète ton profil ✍️</Text>
+          <Pressable style={({ pressed }) => [styles.banner, pressed && { opacity: 0.85 }]} onPress={() => router.push('/profile/edit')}>
+            <View style={styles.bannerHead}>
+              <Ionicons name="flash" size={16} color={colors.primary} />
+              <Text style={styles.bannerTitle}>COMPLÈTE TON PROFIL</Text>
+            </View>
             <Text style={styles.bannerText}>
               Ajoute au moins une photo et ton prénom : les orgas regardent ton profil avant de t’accepter dans leur
               fête.
             </Text>
-            <Text style={styles.bannerLink}>Compléter maintenant →</Text>
+            <View style={styles.bannerHead}>
+              <Text style={styles.bannerLink}>COMPLÉTER MAINTENANT</Text>
+              <Ionicons name="arrow-forward" size={14} color={colors.primary} />
+            </View>
           </Pressable>
         ) : null}
 
         {stats ? (
-          <View style={[styles.cardBox, { height: cardHeight }]}>
-            <ProfileCard profile={stats} />
+          <View style={[styles.cardFrame, { height: cardHeight }]}>
+            <LinearGradient colors={gradients.laser} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.cardBorder} />
+            <View style={styles.cardBox}>
+              <ProfileCard profile={stats} />
+            </View>
           </View>
         ) : (
           <View style={styles.errorBox}>
@@ -140,8 +154,10 @@ export default function ProfileScreen() {
         )}
 
         {stats ? (
-          <Pressable onPress={() => userId && router.push(`/user/${userId}`)}>
-            <Text style={styles.link}>Voir mon profil public et mes avis →</Text>
+          <Pressable style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.7 }]} onPress={() => userId && router.push(`/user/${userId}`)}>
+            <Ionicons name="eye-outline" size={16} color={colors.accent} />
+            <Text style={styles.link}>Voir mon profil public et mes avis</Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.accent} />
           </Pressable>
         ) : null}
 
@@ -151,7 +167,8 @@ export default function ProfileScreen() {
           <Button title="Se déconnecter" variant="ghost" onPress={onSignOut} />
         </View>
 
-        <Text style={styles.version}>{versionLabel()}</Text>
+        <View style={styles.footerLine} />
+        <Text style={styles.version}>{versionLabel().toUpperCase()}</Text>
       </ScrollView>
     </Screen>
   );
@@ -159,21 +176,28 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
-  h1: { color: colors.text, fontSize: font.h1, fontWeight: '900' },
+  kicker: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 4, ...neonText(colors.accent) },
+  h1: { letterSpacing: 4 },
   banner: {
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: colors.surface,
     borderColor: colors.primary,
     borderWidth: 1,
     borderRadius: radius.lg,
     padding: spacing.lg,
-    gap: spacing.xs,
+    gap: spacing.sm,
+    ...neonGlow(colors.primary, 0.5),
   },
-  bannerTitle: { color: colors.text, fontSize: font.body + 1, fontWeight: '800' },
+  bannerHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  bannerTitle: { color: colors.text, fontSize: font.body, fontWeight: '900', letterSpacing: 2, ...neonText(colors.primary) },
   bannerText: { color: colors.textMuted, fontSize: font.small, lineHeight: 19 },
-  bannerLink: { color: colors.primary, fontSize: font.small, fontWeight: '800', marginTop: spacing.xs },
-  cardBox: { width: '100%', borderRadius: radius.lg, overflow: 'hidden' },
+  bannerLink: { color: colors.primary, fontSize: font.small, fontWeight: '900', letterSpacing: 1.5 },
+  cardFrame: { width: '100%', borderRadius: radius.lg + 2, padding: 1.5, ...neonGlow(colors.secondary, 0.7), backgroundColor: colors.bg },
+  cardBorder: { ...StyleSheet.absoluteFill, borderRadius: radius.lg + 2 },
+  cardBox: { flex: 1, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.bg },
   errorBox: { minHeight: 240 },
-  link: { color: colors.accent, fontSize: font.body, fontWeight: '700', textAlign: 'center' },
+  linkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
+  link: { color: colors.accent, fontSize: font.body, fontWeight: '700', ...neonText(colors.accent) },
   actions: { gap: spacing.md },
-  version: { color: colors.textMuted, fontSize: font.small, textAlign: 'center' },
+  footerLine: { height: 1, backgroundColor: colors.border, marginHorizontal: spacing.xxl },
+  version: { color: colors.textMuted, fontSize: 11, fontWeight: '700', textAlign: 'center', letterSpacing: 3 },
 });

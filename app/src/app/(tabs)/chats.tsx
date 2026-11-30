@@ -1,14 +1,16 @@
 // Onglet « Mes fêtes » : fêtes où je suis accepté·e, que j'organise, ou en attente
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
-import { Button, EmptyState, Loading, OrganizerBadge, Screen } from '@/components/ui';
+import { Button, EmptyState, LaserLine, Loading, NeonTitle, OrganizerBadge, Screen, SectionTitle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { partyTypeLabel } from '@/lib/constants';
 import { errorMessage, formatPartyDate, formatTime } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { Application, Message, Party } from '@/lib/types';
 
 type Kind = 'accepted' | 'organized' | 'pending';
@@ -98,9 +100,9 @@ export default function MyPartiesScreen() {
       });
 
       const next: Section[] = [];
-      if (accepted.length) next.push({ title: 'Acceptée 🎉', data: accepted.sort(byDate) });
-      if (organized.length) next.push({ title: 'Organisées par moi 👑', data: organized.sort(byDate) });
-      if (pending.length) next.push({ title: 'En attente ⏳', data: pending.sort(byDate) });
+      if (accepted.length) next.push({ title: 'Acceptée', data: accepted.sort(byDate) });
+      if (organized.length) next.push({ title: 'Organisées par moi', data: organized.sort(byDate) });
+      if (pending.length) next.push({ title: 'En attente', data: pending.sort(byDate) });
       setSections(next);
     } catch (e) {
       Alert.alert('Impossible de charger tes fêtes', errorMessage(e));
@@ -159,7 +161,12 @@ export default function MyPartiesScreen() {
   if (!sections) {
     return (
       <Screen>
-        <Text style={styles.header}>Mes fêtes</Text>
+        <View style={styles.headerWrap}>
+          <NeonTitle color={colors.primary} style={styles.header}>
+            MES FÊTES
+          </NeonTitle>
+          <LaserLine style={styles.headerLaser} />
+        </View>
         <Loading />
       </Screen>
     );
@@ -167,19 +174,25 @@ export default function MyPartiesScreen() {
 
   return (
     <Screen>
-      <Text style={styles.header}>Mes fêtes</Text>
+      <View style={styles.headerWrap}>
+        <NeonTitle color={colors.primary} style={styles.header}>
+          MES FÊTES
+        </NeonTitle>
+        <LaserLine style={styles.headerLaser} />
+      </View>
       <SectionList
         sections={sections}
         keyExtractor={(r) => `${r.kind}-${r.party.id}`}
+        style={styles.transparent}
         contentContainerStyle={sections.length === 0 ? { flexGrow: 1 } : styles.list}
         stickySectionHeadersEnabled={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} progressBackgroundColor={colors.surface} />}
         ListEmptyComponent={
           <EmptyState title="Aucune fête pour l’instant" subtitle="Like des fêtes dans Découvrir, ou organise la tienne !">
-            <Button title="🔥 Découvrir" onPress={() => router.push('/')} />
+            <Button title="Découvrir" onPress={() => router.push('/')} />
           </EmptyState>
         }
-        renderSectionHeader={({ section }) => <Text style={styles.sectionTitle}>{section.title}</Text>}
+        renderSectionHeader={({ section }) => <SectionTitle>{section.title}</SectionTitle>}
         renderItem={({ item }) => <PartyRow row={item} userId={userId} onPress={() => open(item)} onInfo={() => router.push({ pathname: '/party/[id]', params: { id: item.party.id } })} />}
       />
     </Screen>
@@ -197,13 +210,26 @@ function PartyRow({ row, userId, onPress, onInfo }: { row: Row; userId: string |
         ? `${last.sender_id === userId ? 'Toi : ' : ''}${last.body}`
         : 'Pas encore de message — dis bonjour 👋';
 
+  const accent = kind === 'organized' ? colors.secondary : kind === 'accepted' ? colors.primary : colors.accent;
+
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.row, pressed && { opacity: 0.85 }, past && { opacity: 0.6 }]}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        { borderColor: accent + '66' },
+        !past && neonGlow(accent, 0.25),
+        pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] },
+        past && { opacity: 0.6 },
+      ]}
+    >
+      <View style={[styles.rowStripe, { backgroundColor: accent }, neonGlow(accent, 0.6)]} />
       {cover ? (
-        <Image source={{ uri: cover }} style={styles.cover} contentFit="cover" />
+        <Image source={{ uri: cover }} style={[styles.cover, { borderColor: accent + '88' }]} contentFit="cover" />
       ) : (
-        <View style={[styles.cover, styles.coverFallback]}>
-          <Text style={{ fontSize: 24 }}>🎉</Text>
+        <View style={[styles.cover, styles.coverFallback, { borderColor: accent + '88' }]}>
+          <LinearGradient colors={gradients.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { opacity: 0.35 }]} />
+          <Ionicons name="musical-notes" size={24} color={colors.text} style={neonText(accent)} />
         </View>
       )}
       <View style={{ flex: 1, gap: 2 }}>
@@ -224,7 +250,7 @@ function PartyRow({ row, userId, onPress, onInfo }: { row: Row; userId: string |
       <View style={styles.side}>
         {last && kind !== 'pending' ? <Text style={styles.time}>{formatTime(last.created_at)}</Text> : null}
         <Pressable onPress={onInfo} hitSlop={10} style={styles.infoBtn} accessibilityLabel="Détails de la fête">
-          <Text style={styles.infoText}>ⓘ</Text>
+          <Ionicons name="information-circle-outline" size={22} color={colors.accent} />
         </Pressable>
       </View>
     </Pressable>
@@ -232,35 +258,31 @@ function PartyRow({ row, userId, onPress, onInfo }: { row: Row; userId: string |
 }
 
 const styles = StyleSheet.create({
-  header: {
-    color: colors.text,
-    fontSize: font.h1,
-    fontWeight: '900',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-  },
+  transparent: { backgroundColor: 'transparent' },
+  headerWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
+  header: { letterSpacing: 3 },
+  headerLaser: { width: 96 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
-  sectionTitle: { color: colors.text, fontSize: font.title, fontWeight: '800', marginTop: spacing.lg, marginBottom: spacing.sm },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     padding: spacing.md,
+    paddingLeft: spacing.md + 4,
     marginBottom: spacing.sm,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surface + 'E6',
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.lg,
+    overflow: 'hidden',
   },
-  cover: { width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
+  rowStripe: { position: 'absolute', left: 0, top: spacing.md, bottom: spacing.md, width: 3, borderRadius: 2 },
+  cover: { width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceAlt, borderWidth: 1, overflow: 'hidden' },
   coverFallback: { alignItems: 'center', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  title: { color: colors.text, fontSize: font.body, fontWeight: '800', flexShrink: 1 },
-  meta: { color: colors.accent, fontSize: 12 },
+  title: { color: colors.text, fontSize: font.body, fontWeight: '900', letterSpacing: 0.3, flexShrink: 1 },
+  meta: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   preview: { color: colors.textMuted, fontSize: font.small },
   side: { alignItems: 'flex-end', gap: spacing.sm },
-  time: { color: colors.textMuted, fontSize: 11 },
+  time: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
   infoBtn: { padding: 2 },
-  infoText: { color: colors.textMuted, fontSize: 18 },
 });

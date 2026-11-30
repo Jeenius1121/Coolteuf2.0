@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Chip } from '@/components/ui';
 import { partyTypeLabel } from '@/lib/constants';
-import { ageFrom, formatRating } from '@/lib/format';
+import { formatRating } from '@/lib/format';
 import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { ProfileStats } from '@/lib/types';
 
@@ -61,7 +61,7 @@ function PhotoCarousel({ photos, style }: { photos: string[]; style?: object }) 
 
 function RatingPill({ label, avg, count, color }: { label: string; avg: number | null; count: number; color: string }) {
   return (
-    <View style={[styles.ratingPill, { borderColor: color, backgroundColor: color + '1A' }, neonGlow(color, 0.3)]}>
+    <View style={[styles.ratingPill, { borderColor: color, backgroundColor: color + '1F' }]}>
       <Text style={[styles.ratingLabel, { color }]}>{label}</Text>
       <View style={styles.ratingValueRow}>
         <Ionicons name="star" size={12} color={colors.star} />
@@ -72,7 +72,7 @@ function RatingPill({ label, avg, count, color }: { label: string; avg: number |
 }
 
 function NameLine({ profile, big }: { profile: ProfileStats; big?: boolean }) {
-  const age = ageFrom(profile.birth_date);
+  const age = profile.age;
   return (
     <View style={{ gap: 2 }}>
       <Text style={[styles.name, big && { fontSize: font.h1 }]} numberOfLines={1}>
@@ -192,7 +192,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.secondary + '14',
-    ...neonGlow(colors.secondary, 0.6),
   },
   noPhotoText: { color: colors.textMuted, fontSize: font.small, fontWeight: '700', letterSpacing: 2 },
   dots: { position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm, flexDirection: 'row', gap: 4, zIndex: 2 },

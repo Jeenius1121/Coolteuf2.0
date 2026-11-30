@@ -1,12 +1,13 @@
 // Modification d'une fête (réservée aux organisateurs)
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { PartyForm, type PartyFormInitial, type PartyFormValues } from '@/components/PartyForm';
-import { Button, EmptyState, Loading, Screen } from '@/components/ui';
+import { Button, EmptyState, GlowCard, Loading, Screen } from '@/components/ui';
 import { errorMessage } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonText, spacing } from '@/lib/theme';
 import type { Party, PartySecrets, PartyStatus } from '@/lib/types';
 
 export default function EditPartyScreen() {
@@ -132,34 +133,60 @@ export default function EditPartyScreen() {
     );
   };
 
-  if (loading) return <Loading />;
-  if (notFound) return <EmptyState title="Fête introuvable" subtitle="Elle a peut-être été supprimée." />;
-  if (forbidden) return <EmptyState title="Accès refusé" subtitle="Seuls les organisateurs peuvent modifier cette fête." />;
+  if (loading) {
+    return (
+      <Screen edges={['bottom']}>
+        <Loading />
+      </Screen>
+    );
+  }
+  if (notFound) {
+    return (
+      <Screen edges={['bottom']}>
+        <EmptyState title="Fête introuvable" subtitle="Elle a peut-être été supprimée." />
+      </Screen>
+    );
+  }
+  if (forbidden) {
+    return (
+      <Screen edges={['bottom']}>
+        <EmptyState title="Accès refusé" subtitle="Seuls les organisateurs peuvent modifier cette fête." />
+      </Screen>
+    );
+  }
   if (!party || !initial) {
     return (
-      <EmptyState title="Impossible de charger la fête">
-        <Button title="Réessayer" onPress={load} />
-      </EmptyState>
+      <Screen edges={['bottom']}>
+        <EmptyState title="Impossible de charger la fête">
+          <Button title="Réessayer" onPress={load} />
+        </EmptyState>
+      </Screen>
     );
   }
 
   const footer = (
-    <View style={styles.manage}>
-      <Text style={styles.manageTitle}>Gestion</Text>
+    <GlowCard color={party.status === 'cancelled' ? colors.danger : colors.secondary} style={styles.manage}>
+      <View style={styles.manageHead}>
+        <Ionicons name="settings-outline" size={18} color={colors.secondary} />
+        <Text style={styles.manageTitle}>GESTION</Text>
+      </View>
       {party.status === 'cancelled' ? (
-        <Text style={styles.cancelled}>Cette fête est annulée.</Text>
+        <View style={styles.cancelledRow}>
+          <Ionicons name="close-circle" size={18} color={colors.danger} />
+          <Text style={styles.cancelled}>Cette fête est annulée.</Text>
+        </View>
       ) : (
         <>
           {party.status === 'open' ? (
             <Button
-              title="🚪 Clôturer les candidatures"
+              title="Clôturer les candidatures"
               variant="secondary"
               loading={statusBusy}
               onPress={() => setStatus('closed', 'Candidatures clôturées : la fête n’apparaît plus dans la découverte.')}
             />
           ) : (
             <Button
-              title="🔓 Rouvrir les candidatures"
+              title="Rouvrir les candidatures"
               variant="secondary"
               loading={statusBusy}
               onPress={() => setStatus('open', 'Candidatures rouvertes !')}
@@ -168,7 +195,7 @@ export default function EditPartyScreen() {
           <Button title="Annuler la fête" variant="danger" disabled={statusBusy} onPress={confirmCancel} />
         </>
       )}
-    </View>
+    </GlowCard>
   );
 
   return (
@@ -179,15 +206,9 @@ export default function EditPartyScreen() {
 }
 
 const styles = StyleSheet.create({
-  manage: {
-    marginTop: spacing.xl,
-    padding: spacing.md,
-    gap: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  manageTitle: { color: colors.text, fontSize: font.title, fontWeight: '800' },
-  cancelled: { color: colors.danger, fontSize: font.body, fontWeight: '700' },
+  manage: { marginTop: spacing.xl, gap: spacing.md },
+  manageHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  manageTitle: { color: colors.text, fontSize: font.body + 1, fontWeight: '900', letterSpacing: 3, ...neonText(colors.secondary) },
+  cancelledRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cancelled: { color: colors.danger, fontSize: font.body, fontWeight: '800' },
 });

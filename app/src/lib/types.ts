@@ -21,7 +21,7 @@ export interface Profile {
 export interface ProfileStats {
   id: string;
   display_name: string;
-  birth_date: string | null;
+  age: number | null; // la date de naissance exacte n'est jamais exposée aux autres
   bio: string;
   photos: string[];
   favorite_party_types: string[];

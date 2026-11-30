@@ -169,10 +169,16 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from party_organizers where party_id = p_party and user_id = p_user);
 $$;
 
+-- Ne répond que pour soi-même ou pour un membre de la fête (sinon la liste
+-- des acceptés serait devinable par n'importe qui)
 create function public.is_accepted(p_party uuid, p_user uuid default auth.uid()) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from applications
-                 where party_id = p_party and user_id = p_user and status = 'accepted');
+                 where party_id = p_party and user_id = p_user and status = 'accepted')
+     and (p_user = auth.uid()
+          or exists (select 1 from party_organizers where party_id = p_party and user_id = auth.uid())
+          or exists (select 1 from applications
+                     where party_id = p_party and user_id = auth.uid() and status = 'accepted'));
 $$;
 
 -- Membre = organisateur OU participant accepté
@@ -189,11 +195,13 @@ $$;
 -- ---------------------------------------------------------------------
 -- Statistiques publiques des profils (notes participant / organisateur)
 -- ---------------------------------------------------------------------
-create view public.profile_stats with (security_invoker = true) as
+-- Vue publique : expose l'âge, jamais la date de naissance exacte.
+-- (La table profiles elle-même n'est lisible que par son propriétaire.)
+create view public.profile_stats as
 select
   p.id,
   p.display_name,
-  p.birth_date,
+  date_part('year', age(p.birth_date))::int as age,
   p.bio,
   p.photos,
   p.favorite_party_types,
@@ -213,6 +221,16 @@ language plpgsql security definer set search_path = public as $$
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   if public.is_organizer(p_party) then raise exception 'cannot swipe own party'; end if;
+  if p_liked and not exists (
+       select 1 from parties
+        where id = p_party and status = 'open' and starts_at > now()
+          and public.accepted_count(id) < max_guests) then
+    raise exception 'party not open for applications';
+  end if;
+  if p_liked and exists (select 1 from applications
+                          where party_id = p_party and user_id = auth.uid() and status = 'rejected') then
+    raise exception 'application already rejected';
+  end if;
 
   insert into party_swipes (user_id, party_id, liked) values (auth.uid(), p_party, p_liked)
   on conflict (user_id, party_id) do update set liked = excluded.liked, created_at = now();
@@ -289,7 +307,7 @@ language sql stable security definer set search_path = public as $$
            )) as dist
       from parties pa
      where pa.status = 'open'
-       and pa.starts_at > now() - interval '2 hours'
+       and pa.starts_at > now()
        and not public.is_organizer(pa.id, auth.uid())
        and not exists (select 1 from party_swipes s where s.party_id = pa.id and s.user_id = auth.uid())
        and (p_types is null or cardinality(p_types) = 0 or pa.party_type = any (p_types))
@@ -346,7 +364,7 @@ alter table public.direct_messages enable row level security;
 alter table public.ratings enable row level security;
 
 -- profiles : lecture par tout utilisateur connecté, écriture par soi-même
-create policy "profiles read" on public.profiles for select to authenticated using (true);
+create policy "profiles read own" on public.profiles for select to authenticated using (id = auth.uid());
 create policy "profiles update self" on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
 
@@ -379,7 +397,7 @@ create policy "applications read" on public.applications for select to authentic
          or public.is_organizer(party_id)
          or (status = 'accepted' and public.is_member(party_id)));
 create policy "applications withdraw own" on public.applications for delete to authenticated
-  using (user_id = auth.uid());
+  using (user_id = auth.uid() and status in ('pending', 'accepted'));
 
 -- chat de groupe : membres seulement
 create policy "messages read members" on public.messages for select to authenticated
@@ -413,6 +431,18 @@ create policy "ratings insert" on public.ratings for insert to authenticated
 create policy "ratings update own" on public.ratings for update to authenticated
   using (rater_id = auth.uid()) with check (rater_id = auth.uid());
 
+-- Une note existante ne peut changer que de score / commentaire
+create function public.ratings_freeze_keys() returns trigger language plpgsql as $$
+begin
+  if new.party_id is distinct from old.party_id or new.rater_id is distinct from old.rater_id
+     or new.ratee_id is distinct from old.ratee_id or new.role is distinct from old.role then
+    raise exception 'only score/comment can change';
+  end if;
+  return new;
+end $$;
+create trigger ratings_freeze_keys before update on public.ratings
+  for each row execute function public.ratings_freeze_keys();
+
 -- Fonctions exposées à l'API
 grant execute on function public.swipe_party(uuid, boolean) to authenticated;
 grant execute on function public.decide_application(uuid, uuid, boolean) to authenticated;
@@ -422,11 +452,23 @@ grant execute on function public.add_co_organizer(uuid, uuid) to authenticated;
 grant execute on function public.is_member(uuid, uuid) to authenticated;
 grant execute on function public.is_organizer(uuid, uuid) to authenticated;
 grant execute on function public.accepted_count(uuid) to authenticated;
-revoke execute on function public.swipe_party(uuid, boolean) from anon;
-revoke execute on function public.decide_application(uuid, uuid, boolean) from anon;
-revoke execute on function public.discover_parties(double precision, double precision, double precision, text[], numeric, int) from anon;
-revoke execute on function public.pending_applicants(uuid) from anon;
-revoke execute on function public.add_co_organizer(uuid, uuid) from anon;
+-- (Postgres donne EXECUTE à PUBLIC par défaut : on le retire pour les RPC sensibles)
+revoke execute on function public.swipe_party(uuid, boolean) from public, anon;
+revoke execute on function public.decide_application(uuid, uuid, boolean) from public, anon;
+revoke execute on function public.discover_parties(double precision, double precision, double precision, text[], numeric, int) from public, anon;
+revoke execute on function public.pending_applicants(uuid) from public, anon;
+revoke execute on function public.add_co_organizer(uuid, uuid) from public, anon;
+
+-- Droits sur les tables (la RLS s'applique en plus). Rien pour anon.
+revoke all on all tables in schema public from anon;
+grant select on all tables in schema public to authenticated;
+grant insert on public.parties, public.messages, public.direct_messages, public.ratings to authenticated;
+grant update on public.profiles, public.party_secrets, public.ratings to authenticated;
+grant delete on public.parties, public.applications to authenticated;
+-- parties : impossible de modifier creator_id (usurpation d'organisateur)
+revoke update on public.parties from authenticated;
+grant update (title, description, party_type, photos, city, approx_lat, approx_lng,
+              starts_at, ends_at, max_guests, min_age, status) on public.parties to authenticated;
 
 -- =====================================================================
 -- Temps réel (chat)

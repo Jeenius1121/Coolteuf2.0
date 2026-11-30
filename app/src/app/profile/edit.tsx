@@ -1,6 +1,8 @@
 // Modifier mon profil : nom, date de naissance, ville, bio, photos, fêtes préférées, centres d'intérêt
+import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -22,7 +24,7 @@ import { ageFrom, errorMessage } from '@/lib/format';
 import { getCurrentCoords, reverseCity } from '@/lib/location';
 import { pickImage, uploadImage } from '@/lib/photos';
 import { supabase } from '@/lib/supabase';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, gradients, neonGlow, radius, spacing } from '@/lib/theme';
 
 const MIN_AGE = 16;
 const BIO_MAX = 500;
@@ -251,11 +253,11 @@ export default function EditProfileScreen() {
           <Text style={styles.help}>La première photo est ta photo principale. Touche une photo pour la gérer.</Text>
           <View style={styles.grid}>
             {photos.map((url, i) => (
-              <Pressable key={`${url}-${i}`} style={styles.photoCell} onPress={() => photoActions(i)}>
+              <Pressable key={`${url}-${i}`} style={[styles.photoCell, i === 0 && styles.photoMain]} onPress={() => photoActions(i)}>
                 <Image source={{ uri: url }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
                 {i === 0 ? (
                   <View style={styles.mainBadge}>
-                    <Text style={styles.mainBadgeText}>Principale</Text>
+                    <Text style={styles.mainBadgeText}>PRINCIPALE</Text>
                   </View>
                 ) : null}
                 <Pressable
@@ -264,7 +266,7 @@ export default function EditProfileScreen() {
                   onPress={() => setPhotos((p) => p.filter((_, j) => j !== i))}
                   accessibilityLabel="Supprimer la photo"
                 >
-                  <Text style={styles.removeBtnText}>✕</Text>
+                  <Ionicons name="close" size={14} color={colors.text} />
                 </Pressable>
               </Pressable>
             ))}
@@ -274,8 +276,10 @@ export default function EditProfileScreen() {
                   <ActivityIndicator color={colors.primary} />
                 ) : (
                   <>
-                    <Text style={styles.addPlus}>＋</Text>
-                    <Text style={styles.addText}>Ajouter</Text>
+                    <View style={styles.addIcon}>
+                      <Ionicons name="add" size={24} color={colors.primary} />
+                    </View>
+                    <Text style={styles.addText}>AJOUTER</Text>
                   </>
                 )}
               </Pressable>
@@ -295,12 +299,12 @@ export default function EditProfileScreen() {
             />
 
             <View style={{ gap: spacing.xs }}>
-              <Text style={styles.label}>Date de naissance</Text>
+              <Text style={styles.label}>DATE DE NAISSANCE</Text>
               <Pressable style={styles.selectBox} onPress={openDatePicker}>
                 <Text style={birthDate ? styles.selectText : styles.placeholder}>
                   {birthDate ? `${formatBirthDate(birthDate)}${age != null ? ` · ${age} ans` : ''}` : 'Choisir ma date de naissance'}
                 </Text>
-                <Text style={styles.selectIcon}>📅</Text>
+                <Ionicons name="calendar-outline" size={18} color={colors.accent} />
               </Pressable>
               <Text style={styles.help}>Seul ton âge est affiché. Il faut avoir {MIN_AGE} ans ou plus.</Text>
               {Platform.OS !== 'android' && showIosPicker ? (
@@ -308,6 +312,8 @@ export default function EditProfileScreen() {
                   value={pickedDate}
                   mode="date"
                   display="spinner"
+                  themeVariant="dark"
+                  textColor={colors.text}
                   maximumDate={maxBirthDate()}
                   minimumDate={new Date(1920, 0, 1)}
                   onValueChange={(_e, d) => onDatePicked(d)}
@@ -318,8 +324,12 @@ export default function EditProfileScreen() {
             <View style={{ gap: spacing.xs }}>
               <TextField label="Ville" value={city} onChangeText={setCity} placeholder="Ex. Lyon" maxLength={60} />
               <Pressable onPress={fillCityFromPosition} disabled={locating} style={styles.inlineAction}>
-                {locating ? <ActivityIndicator size="small" color={colors.accent} /> : null}
-                <Text style={styles.inlineActionText}>📍 Utiliser ma position</Text>
+                {locating ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Ionicons name="navigate" size={15} color={colors.accent} />
+                )}
+                <Text style={styles.inlineActionText}>Utiliser ma position</Text>
               </Pressable>
             </View>
 
@@ -360,8 +370,10 @@ export default function EditProfileScreen() {
               onSubmitEditing={addInterest}
               submitBehavior="submit"
             />
-            <Pressable style={styles.addTagBtn} onPress={addInterest}>
-              <Text style={styles.addTagText}>Ajouter</Text>
+            <Pressable style={({ pressed }) => [styles.addTagShell, pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] }]} onPress={addInterest}>
+              <LinearGradient colors={gradients.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.addTagBtn}>
+                <Text style={styles.addTagText}>AJOUTER</Text>
+              </LinearGradient>
             </Pressable>
           </View>
           {interests.length > 0 ? (
@@ -369,7 +381,7 @@ export default function EditProfileScreen() {
               {interests.map((tag) => (
                 <Pressable key={tag} style={styles.tag} onPress={() => setInterests((i) => i.filter((x) => x !== tag))}>
                   <Text style={styles.tagText}>{tag}</Text>
-                  <Text style={styles.tagRemove}>✕</Text>
+                  <Ionicons name="close" size={13} color={colors.textMuted} />
                 </Pressable>
               ))}
             </View>
@@ -389,7 +401,7 @@ const CELL_GAP = spacing.sm;
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingBottom: spacing.xxl * 2 },
   help: { color: colors.textMuted, fontSize: font.small, lineHeight: 18 },
-  label: { color: colors.textMuted, fontSize: font.small, fontWeight: '600' },
+  label: { color: colors.textMuted, fontSize: font.small - 1, fontWeight: '700', letterSpacing: 1.5 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: CELL_GAP, marginTop: spacing.sm },
   photoCell: {
     width: '31.5%',
@@ -398,11 +410,30 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.secondary + '66',
   },
-  addCell: { alignItems: 'center', justifyContent: 'center', borderStyle: 'dashed', borderColor: colors.primary },
-  addPlus: { color: colors.primary, fontSize: 28, fontWeight: '700' },
-  addText: { color: colors.primary, fontSize: font.small, fontWeight: '700' },
+  photoMain: { borderColor: colors.primary, borderWidth: 1.5 },
+  addCell: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderStyle: 'dashed',
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(255,43,214,0.06)',
+  },
+  addIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bg,
+    ...neonGlow(colors.primary, 0.5),
+  },
+  addText: { color: colors.primary, fontSize: 11, fontWeight: '900', letterSpacing: 2 },
   mainBadge: {
     position: 'absolute',
     left: 4,
@@ -411,8 +442,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: 6,
     paddingVertical: 2,
+    ...neonGlow(colors.primary, 0.5),
   },
-  mainBadgeText: { color: colors.primaryText, fontSize: 10, fontWeight: '800' },
+  mainBadgeText: { color: colors.primaryText, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
   removeBtn: {
     position: 'absolute',
     top: 4,
@@ -421,10 +453,11 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     backgroundColor: 'rgba(5,3,10,0.75)',
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  removeBtnText: { color: colors.text, fontSize: 12, fontWeight: '800' },
   fields: { gap: spacing.lg },
   selectBox: {
     backgroundColor: colors.surface,
@@ -439,7 +472,6 @@ const styles = StyleSheet.create({
   },
   selectText: { color: colors.text, fontSize: font.body },
   placeholder: { color: colors.textMuted, fontSize: font.body },
-  selectIcon: { fontSize: 18 },
   inlineAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start', paddingVertical: spacing.xs },
   inlineActionText: { color: colors.accent, fontSize: font.body, fontWeight: '700' },
   counter: { color: colors.textMuted, fontSize: font.small, textAlign: 'right' },
@@ -456,18 +488,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
   },
+  addTagShell: { borderRadius: radius.pill, ...neonGlow(colors.primary, 0.6) },
   addTagBtn: {
-    backgroundColor: colors.secondary,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  addTagText: { color: colors.primaryText, fontWeight: '700', fontSize: font.small },
+  addTagText: { color: colors.primaryText, fontWeight: '900', fontSize: font.small, letterSpacing: 1.5 },
   tag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: 'rgba(139,92,255,0.12)',
     borderColor: colors.secondary,
     borderWidth: 1,
     borderRadius: radius.pill,
@@ -475,5 +507,4 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   tagText: { color: colors.text, fontSize: font.small, fontWeight: '600' },
-  tagRemove: { color: colors.textMuted, fontSize: 11, fontWeight: '800' },
 });

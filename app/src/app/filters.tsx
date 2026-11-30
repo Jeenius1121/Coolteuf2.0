@@ -1,11 +1,12 @@
 // Modal des filtres de découverte
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button, Chip, Screen, SectionTitle } from '@/components/ui';
 import { PARTY_TYPES } from '@/lib/constants';
 import { defaultFilters, useFilters } from '@/lib/filters';
-import { colors, font, radius, spacing } from '@/lib/theme';
+import { colors, font, neonGlow, neonText, spacing } from '@/lib/theme';
 import type { DiscoveryFilters } from '@/lib/types';
 
 const RADIUS_PRESETS = [5, 10, 25, 50, 100, 200];
@@ -67,23 +68,26 @@ export default function FiltersScreen() {
             accessibilityLabel="Réduire la distance"
             onPress={() => changeRadius(-1)}
             disabled={draft.radiusKm <= MIN_RADIUS}
-            style={({ pressed }) => [styles.stepBtn, (pressed || draft.radiusKm <= MIN_RADIUS) && { opacity: 0.5 }]}
+            style={({ pressed }) => [styles.stepBtn, neonGlow(colors.accent, 0.5), (pressed || draft.radiusKm <= MIN_RADIUS) && { opacity: 0.5 }]}
           >
-            <Text style={styles.stepText}>−</Text>
+            <Ionicons name="remove" size={26} color={colors.accent} style={neonText(colors.accent)} />
           </Pressable>
-          <Text style={styles.radiusValue}>{draft.radiusKm} km</Text>
+          <View style={styles.radiusBox}>
+            <Text style={styles.radiusValue}>{draft.radiusKm}</Text>
+            <Text style={styles.radiusUnit}>KM</Text>
+          </View>
           <Pressable
             accessibilityLabel="Augmenter la distance"
             onPress={() => changeRadius(1)}
             disabled={draft.radiusKm >= MAX_RADIUS}
-            style={({ pressed }) => [styles.stepBtn, (pressed || draft.radiusKm >= MAX_RADIUS) && { opacity: 0.5 }]}
+            style={({ pressed }) => [styles.stepBtn, neonGlow(colors.accent, 0.5), (pressed || draft.radiusKm >= MAX_RADIUS) && { opacity: 0.5 }]}
           >
-            <Text style={styles.stepText}>+</Text>
+            <Ionicons name="add" size={26} color={colors.accent} style={neonText(colors.accent)} />
           </Pressable>
         </View>
         <View style={styles.chips}>
           {RADIUS_PRESETS.map((r) => (
-            <Chip key={r} label={`${r} km`} selected={draft.radiusKm === r} onPress={() => update({ radiusKm: r })} />
+            <Chip key={r} label={`${r} km`} color={colors.accent} selected={draft.radiusKm === r} onPress={() => update({ radiusKm: r })} />
           ))}
         </View>
 
@@ -109,6 +113,7 @@ export default function FiltersScreen() {
             <Chip
               key={o.label}
               label={o.label}
+              color={colors.star}
               selected={draft.minOrganizerRating === o.value}
               onPress={() => update({ minOrganizerRating: o.value })}
             />
@@ -134,14 +139,15 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.bg,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepText: { color: colors.text, fontSize: 26, fontWeight: '700' },
-  radiusValue: { color: colors.primary, fontSize: font.h1, fontWeight: '900', minWidth: 110, textAlign: 'center' },
+  radiusBox: { minWidth: 120, alignItems: 'center' },
+  radiusValue: { color: colors.text, fontSize: 52, fontWeight: '900', letterSpacing: 1, textAlign: 'center', ...neonText(colors.primary), textShadowRadius: 18 },
+  radiusUnit: { color: colors.primary, fontSize: font.small, fontWeight: '900', letterSpacing: 4, marginTop: -4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   hint: { color: colors.textMuted, fontSize: font.small, marginBottom: spacing.sm, marginTop: spacing.xs },
   footer: {
@@ -149,8 +155,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.lg,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bg,
-    borderRadius: radius.sm,
+    borderTopColor: colors.primary + '55',
+    backgroundColor: colors.bg + 'F2',
   },
 });
