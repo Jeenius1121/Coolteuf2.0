@@ -13,7 +13,6 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'dark',
   backgroundColor: '#0E0B16',
-  splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#0E0B16' },
   android: {
     package: 'com.coolteuf.cool',
     versionCode: buildNumber,

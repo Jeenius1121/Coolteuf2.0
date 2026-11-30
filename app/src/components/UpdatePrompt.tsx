@@ -1,0 +1,212 @@
+// Popup « Nouvelle version disponible » : vérifie au démarrage et au retour au premier plan
+// (au plus une fois toutes les 30 min), et sur demande depuis l'écran Profil.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Button } from '@/components/ui';
+import { colors, font, neonGlow, radius, spacing } from '@/lib/theme';
+import {
+  checkForUpdate,
+  currentVersionLabel,
+  downloadAndInstall,
+  onManualUpdateCheck,
+  updatesSupported,
+  type UpdateInfo,
+} from '@/lib/updater';
+
+const DISMISSED_KEY = 'cool.update.dismissedBuild';
+const AUTO_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+type Phase = 'idle' | 'downloading' | 'installing' | 'retry';
+
+async function getDismissedBuild(): Promise<number | null> {
+  try {
+    const v = await AsyncStorage.getItem(DISMISSED_KEY);
+    return v ? Number(v) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function UpdatePrompt() {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [progress, setProgress] = useState(0); // 0..1, ou -1 = indéterminé
+  const lastAutoCheck = useRef(0);
+  const checking = useRef(false);
+  const busy = phase === 'downloading' || phase === 'installing';
+
+  const autoCheck = useCallback(async () => {
+    if (checking.current) return;
+    const now = Date.now();
+    if (now - lastAutoCheck.current < AUTO_CHECK_INTERVAL_MS) return;
+    lastAutoCheck.current = now;
+    checking.current = true;
+    try {
+      const found = await checkForUpdate();
+      if (!found) return;
+      const dismissed = await getDismissedBuild();
+      if (dismissed === found.build) return; // l'utilisateur a dit « Plus tard » pour ce build
+      setInfo((cur) => cur ?? found);
+    } catch {
+      // vérification silencieuse : on ignore les erreurs réseau
+    } finally {
+      checking.current = false;
+    }
+  }, []);
+
+  const manualCheck = useCallback(async () => {
+    if (!updatesSupported()) {
+      Alert.alert('Mises à jour', 'Les mises à jour dans l’app ne sont disponibles que sur Android.');
+      return;
+    }
+    try {
+      const found = await checkForUpdate({ force: true });
+      if (found) {
+        setPhase('idle');
+        setInfo(found);
+      } else {
+        Alert.alert('Tout est à jour ✨', `Tu as déjà la dernière version (${currentVersionLabel()}).`);
+      }
+    } catch (e) {
+      Alert.alert('Oups', e instanceof Error ? e.message : 'Impossible de vérifier les mises à jour.');
+    }
+  }, []);
+
+  useEffect(() => {
+    autoCheck();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') autoCheck();
+    });
+    const unsubscribe = onManualUpdateCheck(manualCheck);
+    return () => {
+      sub.remove();
+      unsubscribe();
+    };
+  }, [autoCheck, manualCheck]);
+
+  const later = async () => {
+    if (busy || !info) return;
+    try {
+      await AsyncStorage.setItem(DISMISSED_KEY, String(info.build));
+    } catch {
+      // pas grave
+    }
+    setInfo(null);
+    setPhase('idle');
+  };
+
+  const update = async () => {
+    if (!info || busy) return;
+    setPhase('downloading');
+    setProgress(0);
+    try {
+      await downloadAndInstall(info, (f) => {
+        setProgress(f);
+        if (f >= 1) setPhase('installing');
+      });
+      // Si on revient ici, l'installeur a été fermé sans installer (annulé ou bloqué)
+      setPhase('retry');
+    } catch (e) {
+      setPhase('idle');
+      Alert.alert('Mise à jour impossible', e instanceof Error ? e.message : 'Une erreur est survenue.');
+    }
+  };
+
+  if (!info) return null;
+
+  const pct = progress >= 0 ? Math.round(progress * 100) : null;
+  const primaryTitle =
+    phase === 'downloading'
+      ? pct != null
+        ? `Téléchargement… ${pct} %`
+        : 'Téléchargement…'
+      : phase === 'installing'
+        ? 'Ouverture de l’installeur…'
+        : phase === 'retry'
+          ? 'Relancer l’installation'
+          : 'Mettre à jour';
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={later} statusBarTranslucent>
+      <View style={styles.backdrop}>
+        <View style={styles.card}>
+          <Text style={styles.title}>Nouvelle version disponible 🎉</Text>
+          <Text style={styles.version}>
+            {currentVersionLabel()} → <Text style={styles.versionNew}>{info.version}</Text>
+          </Text>
+
+          <ScrollView style={styles.notesBox} contentContainerStyle={{ padding: spacing.md }}>
+            <Text style={styles.notesTitle}>Quoi de neuf ?</Text>
+            <Text style={styles.notes}>{info.notes || 'Améliorations et corrections de bugs.'}</Text>
+          </ScrollView>
+
+          {busy ? (
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: pct != null ? `${Math.max(3, pct)}%` : '100%', opacity: pct != null ? 1 : 0.5 },
+                ]}
+              />
+            </View>
+          ) : null}
+
+          <Text style={styles.hint}>
+            {phase === 'retry'
+              ? 'L’installation n’a pas abouti. Si Android te le demande, autorise Cool à « installer des applis inconnues », puis relance.'
+              : 'La mise à jour s’installe par-dessus l’app : tu gardes ton compte et tes données. La première fois, Android peut te demander d’autoriser Cool à « installer des applis inconnues » — accepte puis reviens.'}
+          </Text>
+
+          <View style={styles.buttons}>
+            <Button title={primaryTitle} onPress={update} loading={false} disabled={busy} />
+            <Button title="Plus tard" variant="ghost" onPress={later} disabled={busy} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(5,3,10,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '90%',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    padding: spacing.xl,
+    gap: spacing.md,
+    ...neonGlow(colors.primary, 0.8),
+  },
+  title: { color: colors.text, fontSize: font.title + 2, fontWeight: '800', textAlign: 'center' },
+  version: { color: colors.textMuted, fontSize: font.body, textAlign: 'center' },
+  versionNew: { color: colors.accent, fontWeight: '800' },
+  notesBox: {
+    maxHeight: 200,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  notesTitle: { color: colors.text, fontSize: font.small, fontWeight: '800', marginBottom: spacing.xs },
+  notes: { color: colors.text, fontSize: font.body, lineHeight: 21 },
+  progressTrack: {
+    height: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', backgroundColor: colors.primary, borderRadius: radius.pill },
+  hint: { color: colors.textMuted, fontSize: font.small, lineHeight: 18 },
+  buttons: { gap: spacing.sm },
+});

@@ -1,0 +1,204 @@
+// Conversation privée dans le cadre d'une fête : entre un membre et un organisateur
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChatView, type ChatSender } from '@/components/ChatView';
+import { Button, EmptyState, Loading, OrganizerBadge, Screen } from '@/components/ui';
+import { useAuth } from '@/lib/auth';
+import { errorMessage } from '@/lib/format';
+import { supabase } from '@/lib/supabase';
+import { colors, font, spacing } from '@/lib/theme';
+import type { DirectMessage, ProfileStats } from '@/lib/types';
+
+function first(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}
+
+type Access = { ok: true; meOrga: boolean; otherOrga: boolean } | { ok: false; reason: string };
+
+export default function DirectMessageScreen() {
+  const params = useLocalSearchParams<{ id: string; userId: string }>();
+  const partyId = first(params.id);
+  const otherId = first(params.userId);
+  const { userId, profile } = useAuth();
+  const router = useRouter();
+
+  const [access, setAccess] = useState<Access | null>(null);
+  const [other, setOther] = useState<ProfileStats | null>(null);
+  const [partyTitle, setPartyTitle] = useState('');
+  const [messages, setMessages] = useState<DirectMessage[]>([]);
+
+  const load = useCallback(async () => {
+    if (!partyId || !otherId || !userId) return;
+    if (otherId === userId) {
+      setAccess({ ok: false, reason: 'Tu ne peux pas t’envoyer un message privé à toi-même 😅' });
+      return;
+    }
+    try {
+      const [meMember, otherMember, meOrga, otherOrga, otherRes, partyRes] = await Promise.all([
+        supabase.rpc('is_member', { p_party: partyId, p_user: userId }),
+        supabase.rpc('is_member', { p_party: partyId, p_user: otherId }),
+        supabase.rpc('is_organizer', { p_party: partyId, p_user: userId }),
+        supabase.rpc('is_organizer', { p_party: partyId, p_user: otherId }),
+        supabase.from('profile_stats').select('*').eq('id', otherId).maybeSingle(),
+        supabase.from('parties').select('title').eq('id', partyId).maybeSingle(),
+      ]);
+      for (const r of [meMember, otherMember, meOrga, otherOrga, otherRes, partyRes]) {
+        if (r.error) throw r.error;
+      }
+      setOther((otherRes.data as ProfileStats | null) ?? null);
+      setPartyTitle((partyRes.data as { title: string } | null)?.title ?? '');
+
+      if (!meMember.data) {
+        setAccess({
+          ok: false,
+          reason: 'Tu dois être accepté·e à cette fête pour écrire en privé à un organisateur.',
+        });
+        return;
+      }
+      if (!otherMember.data) {
+        setAccess({ ok: false, reason: 'Cette personne ne fait pas (ou plus) partie de la fête.' });
+        return;
+      }
+      if (!meOrga.data && !otherOrga.data) {
+        setAccess({
+          ok: false,
+          reason: 'Les messages privés sont possibles uniquement avec un organisateur de la fête.',
+        });
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('direct_messages')
+        .select('*')
+        .eq('party_id', partyId)
+        .or(
+          `and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId})`,
+        )
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      setMessages(((data ?? []) as DirectMessage[]).reverse());
+      setAccess({ ok: true, meOrga: !!meOrga.data, otherOrga: !!otherOrga.data });
+    } catch (e) {
+      Alert.alert('Impossible de charger la conversation', errorMessage(e));
+      setAccess({ ok: false, reason: 'Une erreur est survenue. Réessaie plus tard.' });
+    }
+  }, [partyId, otherId, userId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const ok = access?.ok === true;
+
+  // Temps réel : on filtre par fête côté serveur, puis on garde uniquement cette paire
+  useEffect(() => {
+    if (!ok || !partyId || !otherId || !userId) return;
+    const channel = supabase
+      .channel(`dm-${partyId}-${[userId, otherId].sort().join('-')}`)
+      .on<DirectMessage>(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `party_id=eq.${partyId}` },
+        (payload) => {
+          const m = payload.new;
+          const inPair =
+            (m.sender_id === userId && m.recipient_id === otherId) ||
+            (m.sender_id === otherId && m.recipient_id === userId);
+          if (!inPair) return;
+          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [ok, partyId, otherId, userId]);
+
+  const senders = useMemo(() => {
+    const rec: Record<string, ChatSender> = {};
+    if (access?.ok && otherId) {
+      rec[otherId] = { name: other?.display_name || 'Sans nom', photo: other?.photos?.[0] ?? null, isOrganizer: access.otherOrga };
+    }
+    if (access?.ok && userId) {
+      rec[userId] = { name: profile?.display_name || 'Moi', photo: profile?.photos?.[0] ?? null, isOrganizer: access.meOrga };
+    }
+    return rec;
+  }, [access, other, otherId, profile, userId]);
+
+  const onSend = useCallback(
+    async (body: string) => {
+      if (!partyId || !otherId || !userId) return;
+      const { data, error } = await supabase
+        .from('direct_messages')
+        .insert({ party_id: partyId, sender_id: userId, recipient_id: otherId, body })
+        .select()
+        .single();
+      if (error) throw error;
+      const m = data as DirectMessage;
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+    },
+    [partyId, otherId, userId],
+  );
+
+  const otherName = other?.display_name || 'Message privé';
+  const openProfile = () => otherId && router.push({ pathname: '/user/[id]', params: { id: otherId } });
+
+  if (!access || !userId) {
+    return (
+      <Screen edges={[]}>
+        <Stack.Screen options={{ title: 'Message privé' }} />
+        <Loading />
+      </Screen>
+    );
+  }
+
+  if (!access.ok) {
+    return (
+      <Screen edges={[]}>
+        <Stack.Screen options={{ title: 'Message privé' }} />
+        <EmptyState title="🔒 Pas possible" subtitle={access.reason}>
+          {partyId ? (
+            <Button
+              title="Voir la fête"
+              variant="ghost"
+              onPress={() => router.replace({ pathname: '/party/[id]', params: { id: partyId } })}
+            />
+          ) : null}
+        </EmptyState>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen edges={['bottom']}>
+      <Stack.Screen options={{ title: otherName }} />
+      <Pressable style={styles.banner} onPress={openProfile}>
+        <View style={styles.bannerRow}>
+          <Text style={styles.bannerName} numberOfLines={1}>
+            {otherName}
+          </Text>
+          {access.otherOrga ? <OrganizerBadge /> : null}
+        </View>
+        <Text style={styles.bannerSub} numberOfLines={1}>
+          🔒 Conversation privée · {partyTitle}
+        </Text>
+      </Pressable>
+      <ChatView messages={messages} currentUserId={userId} senders={senders} onSend={onSend} onPressSender={() => openProfile()} />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  banner: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surface,
+    gap: 2,
+  },
+  bannerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  bannerName: { color: colors.text, fontSize: font.body, fontWeight: '700', flexShrink: 1 },
+  bannerSub: { color: colors.textMuted, fontSize: 12 },
+});
