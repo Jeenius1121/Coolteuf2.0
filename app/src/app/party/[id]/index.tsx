@@ -21,10 +21,18 @@ import {
 import { Button, Chip, EmptyState, GlowCard, LaserLine, Loading, NeonTitle, OrganizerBadge, Screen, SectionTitle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { partyTypeLabel } from '@/lib/constants';
-import { errorMessage, formatPartyDate, formatRating } from '@/lib/format';
+import { errorMessage, formatPartyDate, formatRating, formatTime } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
-import type { Application, Party, PartySecrets, ProfileStats } from '@/lib/types';
+import type { Application, DirectMessage, Party, PartySecrets, ProfileStats } from '@/lib/types';
+
+/** Conversation privée (vue organisateur) : dernier message échangé avec une personne */
+interface DmThread {
+  otherId: string;
+  other: ProfileStats | null;
+  last: DirectMessage;
+  count: number;
+}
 
 interface Data {
   party: Party;
@@ -34,6 +42,24 @@ interface Data {
   myApp: Application | null;
   mySwipe: { liked: boolean } | null;
   secrets: PartySecrets | null;
+  dmThreads: DmThread[];
+}
+
+/** Traduit les erreurs de swipe_party en messages lisibles */
+function swipeErrorAlert(e: unknown) {
+  const msg = errorMessage(e);
+  if (/party not open for applications/i.test(msg)) {
+    Alert.alert(
+      'Candidatures fermées',
+      'Cette fête n’accepte plus de candidatures : elle est complète, close ou a déjà commencé.',
+    );
+  } else if (/application already rejected/i.test(msg)) {
+    Alert.alert('Candidature refusée', 'L’organisateur a déjà refusé ta demande pour cette fête, tu ne peux pas re-candidater.');
+  } else if (/cannot swipe own party/i.test(msg)) {
+    Alert.alert('C’est ta fête !', 'Tu ne peux pas candidater à une fête que tu organises.');
+  } else {
+    Alert.alert('Oups', msg);
+  }
 }
 
 const HERO_OVERLAP = spacing.xxl;
@@ -175,6 +201,41 @@ export default function PartyDetailScreen() {
         secrets = (sec as PartySecrets | null) ?? null;
       }
 
+      // Messages privés de la fête (organisateurs) : regroupés par interlocuteur
+      let dmThreads: DmThread[] = [];
+      if (isOrga) {
+        const { data: dms, error: dmErr } = await supabase
+          .from('direct_messages')
+          .select('*')
+          .eq('party_id', partyId)
+          .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+          .order('created_at', { ascending: false })
+          .limit(500);
+        if (dmErr) throw dmErr;
+        const byOther = new Map<string, DmThread>();
+        for (const m of (dms ?? []) as DirectMessage[]) {
+          const otherId = m.sender_id === userId ? m.recipient_id : m.sender_id;
+          const t = byOther.get(otherId);
+          if (t) t.count += 1;
+          else byOther.set(otherId, { otherId, other: null, last: m, count: 1 });
+        }
+        const otherIds = Array.from(byOther.keys());
+        if (otherIds.length > 0) {
+          const { data: profs, error: pErr } = await supabase.from('profile_stats').select('*').in('id', otherIds);
+          if (pErr) throw pErr;
+          for (const p of (profs ?? []) as ProfileStats[]) {
+            const t = byOther.get(p.id);
+            if (t) t.other = p;
+          }
+        }
+        // Plus récent d'abord ; à date égale, ceux dont le dernier message vient de l'autre (non répondus) en premier
+        dmThreads = Array.from(byOther.values()).sort(
+          (a, b) =>
+            new Date(b.last.created_at).getTime() - new Date(a.last.created_at).getTime() ||
+            Number(b.last.sender_id !== userId) - Number(a.last.sender_id !== userId),
+        );
+      }
+
       setNotFound(false);
       setFailed(false);
       setData({
@@ -185,6 +246,7 @@ export default function PartyDetailScreen() {
         myApp,
         mySwipe: (swipeRes.data as { liked: boolean } | null) ?? null,
         secrets,
+        dmThreads,
       });
     } catch (e) {
       Alert.alert('Impossible de charger la fête', errorMessage(e));
@@ -213,7 +275,8 @@ export default function PartyDetailScreen() {
       if (liked) Alert.alert('Demande envoyée 💌', 'L’organisateur va voir ton profil. Tu seras prévenu·e si tu es accepté·e !');
       await load();
     } catch (e) {
-      Alert.alert('Oups', errorMessage(e));
+      swipeErrorAlert(e);
+      await load();
     } finally {
       setBusy(false);
     }
@@ -279,14 +342,17 @@ export default function PartyDetailScreen() {
     );
   }
 
-  const { party, organizers, acceptedCount, pendingCount, myApp, mySwipe, secrets } = data;
+  const { party, organizers, acceptedCount, pendingCount, myApp, mySwipe, secrets, dmThreads } = data;
   const isOrga = organizers.some((o) => o.id === userId);
   const isAccepted = myApp?.status === 'accepted';
   const isMember = isOrga || isAccepted;
   const started = new Date(party.starts_at).getTime() <= Date.now();
   const full = acceptedCount >= party.max_guests;
   const neverSwiped = !isOrga && !myApp && !mySwipe;
-  const disliked = !isOrga && !myApp && mySwipe && !mySwipe.liked;
+  const disliked = !isOrga && !myApp && !!mySwipe && !mySwipe.liked;
+  // A liké puis retiré sa demande / quitté la fête : peut re-candidater
+  const withdrew = !isOrga && !myApp && !!mySwipe?.liked;
+  const canApply = party.status === 'open' && !full && !started;
 
   const goChat = () => router.push({ pathname: '/party/[id]/chat', params: { id: party.id } });
   const goDm = (uid: string) => router.push({ pathname: '/party/[id]/dm/[userId]', params: { id: party.id, userId: uid } });
@@ -397,7 +463,7 @@ export default function PartyDetailScreen() {
                   {myApp.status === 'accepted'
                     ? 'Tu fais partie de la fête !'
                     : myApp.status === 'rejected'
-                      ? 'Ce sera pour une prochaine fois.'
+                      ? 'L’organisateur a refusé ta demande : tu ne peux pas re-candidater à cette fête. Ce sera pour une prochaine fois !'
                       : 'L’organisateur n’a pas encore répondu.'}
                 </Text>
               </View>
@@ -405,19 +471,33 @@ export default function PartyDetailScreen() {
                 <Button title="Retirer ma demande" variant="ghost" loading={busy} onPress={() => withdraw(false)} />
               ) : null}
             </View>
-          ) : neverSwiped || disliked ? (
+          ) : !isOrga && !myApp ? (
             <View style={styles.actions}>
-              {disliked ? <Text style={styles.muted}>Tu avais passé cette fête. Tu as changé d’avis ?</Text> : null}
-              {party.status === 'open' && !full && !started ? (
+              {disliked && canApply ? <Text style={styles.muted}>Tu avais passé cette fête. Tu as changé d’avis ?</Text> : null}
+              {withdrew && canApply ? (
+                <Text style={styles.muted}>Tu avais retiré ta demande. Tu peux candidater à nouveau.</Text>
+              ) : null}
+              {canApply ? (
                 <View style={styles.swipeRow}>
                   {neverSwiped ? (
                     <Button title="Pas intéressé·e" variant="ghost" disabled={busy} onPress={() => swipe(false)} style={{ flex: 1 }} />
                   ) : null}
-                  <Button title="♥ Like" loading={busy} onPress={() => swipe(true)} style={{ flex: 1 }} />
+                  <Button
+                    title={withdrew ? '♥ Candidater à nouveau' : '♥ Like'}
+                    loading={busy}
+                    onPress={() => swipe(true)}
+                    style={{ flex: 1 }}
+                  />
                 </View>
               ) : (
                 <Text style={styles.muted}>
-                  {full ? 'La fête est complète.' : started ? 'La fête a déjà commencé.' : 'Les candidatures ne sont pas ouvertes.'}
+                  {party.status === 'cancelled'
+                    ? 'Cette fête est annulée.'
+                    : started
+                      ? 'La fête a déjà commencé.'
+                      : full
+                        ? 'La fête est complète.'
+                        : 'Les candidatures ne sont pas ouvertes.'}
                 </Text>
               )}
             </View>
@@ -484,6 +564,55 @@ export default function PartyDetailScreen() {
               onPress={() => router.push({ pathname: '/party/[id]/rate', params: { id: party.id } })}
               style={{ marginTop: spacing.md }}
             />
+          ) : null}
+
+          {/* ---------- Messages privés (organisateurs) ---------- */}
+          {isOrga ? (
+            <>
+              <SectionTitle>Messages privés</SectionTitle>
+              {dmThreads.length === 0 ? (
+                <Text style={styles.muted}>
+                  Aucun message privé pour l’instant. Ouvre la liste des membres dans le chat pour écrire à un·e participant·e.
+                </Text>
+              ) : (
+                dmThreads.map((t) => {
+                  const name = t.other?.display_name || 'Sans nom';
+                  const photo = t.other?.photos?.[0] ?? null;
+                  const fromOther = t.last.sender_id !== userId;
+                  return (
+                    <Pressable
+                      key={t.otherId}
+                      style={({ pressed }) => [styles.orgRow, fromOther && styles.dmRowUnread, pressed && { opacity: 0.85 }]}
+                      onPress={() => goDm(t.otherId)}
+                    >
+                      {photo ? (
+                        <Image source={{ uri: photo }} style={[styles.orgAvatar, styles.dmAvatar]} contentFit="cover" />
+                      ) : (
+                        <View style={[styles.orgAvatar, styles.dmAvatar, styles.avatarFallback]}>
+                          <Text style={styles.avatarLetter}>{name.charAt(0).toUpperCase()}</Text>
+                        </View>
+                      )}
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={styles.orgNameRow}>
+                          <Text style={styles.orgName} numberOfLines={1}>
+                            {name}
+                          </Text>
+                          {fromOther ? <View style={[styles.unreadDot, neonGlow(colors.primary, 0.6)]} /> : null}
+                        </View>
+                        <Text style={[styles.muted, fromOther && styles.dmPreviewUnread]} numberOfLines={1}>
+                          {fromOther ? '' : 'Toi : '}
+                          {t.last.body}
+                        </Text>
+                      </View>
+                      <View style={styles.dmSide}>
+                        <Text style={styles.dmTime}>{formatTime(t.last.created_at)}</Text>
+                        <Ionicons name="chevron-forward" size={16} color={colors.secondary} />
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
+            </>
           ) : null}
 
           {/* ---------- Organisateurs ---------- */}
@@ -628,4 +757,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   dmBtnText: { color: colors.text, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  dmAvatar: { borderColor: colors.primary },
+  dmRowUnread: { borderColor: colors.primary + '99' },
+  dmPreviewUnread: { color: colors.text, fontWeight: '700' },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  dmSide: { alignItems: 'flex-end', gap: spacing.xs },
+  dmTime: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
 });

@@ -86,6 +86,17 @@ export function UpdatePrompt() {
   const lastAutoCheck = useRef(0);
   const checking = useRef(false);
   const busy = phase === 'downloading' || phase === 'installing';
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+
+  /** Affiche `found` sauf si un build plus récent (ou un téléchargement en cours) est déjà affiché. */
+  const offer = useCallback((found: UpdateInfo) => {
+    setInfo((cur) => {
+      if (!cur) return found;
+      if (busyRef.current || found.build <= cur.build) return cur;
+      return found;
+    });
+  }, []);
 
   const autoCheck = useCallback(async () => {
     if (checking.current) return;
@@ -98,13 +109,13 @@ export function UpdatePrompt() {
       if (!found) return;
       const dismissed = await getDismissedBuild();
       if (dismissed === found.build) return; // l'utilisateur a dit « Plus tard » pour ce build
-      setInfo((cur) => cur ?? found);
+      offer(found);
     } catch {
       // vérification silencieuse : on ignore les erreurs réseau
     } finally {
       checking.current = false;
     }
-  }, []);
+  }, [offer]);
 
   const manualCheck = useCallback(async () => {
     if (!updatesSupported()) {
@@ -114,8 +125,9 @@ export function UpdatePrompt() {
     try {
       const found = await checkForUpdate({ force: true });
       if (found) {
+        if (busyRef.current) return; // une mise à jour est déjà en cours de téléchargement
         setPhase('idle');
-        setInfo(found);
+        setInfo((cur) => (cur && cur.build > found.build ? cur : found));
       } else {
         Alert.alert('Tout est à jour ✨', `Tu as déjà la dernière version (${currentVersionLabel()}).`);
       }

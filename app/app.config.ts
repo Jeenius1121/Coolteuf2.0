@@ -24,6 +24,7 @@ const config: ExpoConfig = {
     },
     // Nécessaire pour installer les mises à jour téléchargées depuis l'app
     permissions: ['REQUEST_INSTALL_PACKAGES', 'ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
+    blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.SYSTEM_ALERT_WINDOW'],
     predictiveBackGestureEnabled: false,
   },
   plugins: [

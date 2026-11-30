@@ -139,7 +139,19 @@ export default function DiscoverScreen() {
       void (async () => {
         const { error } = await supabase.rpc('swipe_party', { p_party: party.id, p_liked: liked });
         if (error) {
-          Alert.alert('Oups', `Ton choix n'a pas pu être enregistré : ${errorMessage(error)}`);
+          const msg = error.message ?? '';
+          if (/party not open for applications/i.test(msg)) {
+            Alert.alert(
+              'Trop tard 😕',
+              `« ${party.title} » n'accepte plus de candidatures (complète, close ou déjà commencée).`,
+            );
+          } else if (/application already rejected/i.test(msg)) {
+            Alert.alert('Candidature refusée', `L'orga de « ${party.title} » a déjà refusé ta demande, tu ne peux pas re-candidater.`);
+          } else if (/cannot swipe own party/i.test(msg)) {
+            Alert.alert('C’est ta fête !', 'Tu ne peux pas candidater à une fête que tu organises.');
+          } else {
+            Alert.alert('Oups', `Ton choix n'a pas pu être enregistré : ${errorMessage(error)}`);
+          }
           return;
         }
         if (remaining <= LOW_WATER) void fetchParties(false);

@@ -31,11 +31,11 @@ jobs:
 
     steps:
       - name: Vérifier les secrets
+        # Obligatoires : les 2 secrets Supabase (env global) + le keystore et son mot de passe.
+        # Optionnels : ANDROID_KEY_ALIAS (défaut « cool ») et ANDROID_KEY_PASSWORD (défaut = mot de passe du keystore).
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           missing=0
           for name in EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD; do
@@ -82,40 +82,47 @@ jobs:
           chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
 
-      - name: Signer l'APK
+      - name: Signer l'APK (alignement 16 Ko)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Optionnels : alias « cool » et mot de passe de clé = mot de passe du keystore par défaut
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'cool' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "::error title=Keystore manquant::Le secret ANDROID_KEYSTORE_BASE64 est vide (voir README)."
+          KEYSTORE="$RUNNER_TEMP/cool-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 --decode > "$KEYSTORE"
+
+          # Build-tools installés à l'étape précédente (36.0.0 : zipalign supporte -P 16)
+          BT_DIR="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}"
+          if [ ! -x "$BT_DIR/zipalign" ] || [ ! -x "$BT_DIR/apksigner" ]; then
+            echo "::error title=Build-tools manquants::zipalign/apksigner introuvables dans $BT_DIR"
             exit 1
           fi
-          KEYSTORE="$RUNNER_TEMP/cool-release.jks"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-
-          # Dernière version des build-tools disponible
-          BT_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           echo "build-tools : $BT_DIR"
 
           IN_APK="$(ls app/android/app/build/outputs/apk/release/*.apk | head -n 1)"
           echo "APK Gradle : $IN_APK"
 
-          # Aligne puis (re)signe avec la clé de release : apksigner remplace la signature debug du template
-          "$BT_DIR/zipalign" -p -f 4 "$IN_APK" "$RUNNER_TEMP/aligned.apk"
+          # Aligne (bibliothèques natives non compressées alignées sur des pages de 16 Ko),
+          # puis (re)signe avec la clé de release : apksigner remplace la signature debug du template.
+          "$BT_DIR/zipalign" -P 16 -f 4 "$IN_APK" "$RUNNER_TEMP/aligned.apk"
           "$BT_DIR/apksigner" sign \
             --ks "$KEYSTORE" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --ks-key-alias "${ANDROID_KEY_ALIAS:-cool}" \
-            --key-pass "pass:${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --key-pass env:ANDROID_KEY_PASSWORD \
             --out cool.apk \
             "$RUNNER_TEMP/aligned.apk"
+          rm -f "$KEYSTORE" "$RUNNER_TEMP/aligned.apk"
           "$BT_DIR/apksigner" verify --verbose cool.apk
-          rm -f "$KEYSTORE"
           ls -lh cool.apk
+
+      - name: Vérifier l'alignement 16 Ko
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/zipalign" -c -P 16 -v 4 cool.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -138,8 +145,15 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" --yes --cleanup-tag
           fi
+          # Seuls les builds de main deviennent « Latest » ; ceux des autres branches sont publiés
+          # normalement (pas en prerelease) : l'app choisit de toute façon le plus grand build-N.
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            LATEST_FLAG="--latest"
+          else
+            LATEST_FLAG="--latest=false"
+          fi
           gh release create "$TAG" cool.apk \
             --title "Cool 1.0.${{ github.run_number }}" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --latest \
+            "$LATEST_FLAG" \
             --target "${{ github.sha }}"

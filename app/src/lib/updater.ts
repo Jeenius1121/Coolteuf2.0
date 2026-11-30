@@ -55,9 +55,23 @@ interface GithubRelease {
   assets: GithubAsset[];
 }
 
+/** Nombre de releases examinées (les plus récentes d'abord, côté GitHub). */
+const RELEASES_PAGE_SIZE = 20;
+
+/** Extrait N d'un tag « build-N », ou null si le tag ne suit pas ce format. */
+function buildNumberFromTag(tag: string | null | undefined): number | null {
+  const match = /^build-(\d+)$/.exec(tag ?? '');
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 /**
- * Cherche la dernière release GitHub. Renvoie ses infos seulement si elle est plus récente
- * que la version installée, sinon null. Ignoré hors Android, et en dev sauf si `force`.
+ * Cherche la release GitHub la plus récente. On ne se fie pas à « latest » : des builds
+ * de plusieurs branches peuvent se terminer dans le désordre. On liste donc les dernières
+ * releases, on ignore les brouillons, et on garde le plus grand N (tag build-N) qui possède
+ * bien un asset cool.apk. Renvoie ses infos seulement si N dépasse la version installée,
+ * sinon null. Ignoré hors Android, et en dev sauf si `force`.
  * Lance une erreur (message en français) si GitHub est injoignable — à afficher seulement
  * lors d'une vérification manuelle.
  */
@@ -67,29 +81,39 @@ export async function checkForUpdate(options: { force?: boolean } = {}): Promise
 
   let res: Response;
   try {
-    res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+    res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=${RELEASES_PAGE_SIZE}`, {
       headers: { Accept: 'application/vnd.github+json' },
     });
   } catch {
     throw new Error('Impossible de joindre le serveur de mises à jour. Vérifie ta connexion.');
   }
-  if (res.status === 404) return null; // aucune release publiée pour l'instant
+  if (res.status === 404) return null; // dépôt introuvable ou privé : rien à proposer
   if (res.status === 403 || res.status === 429) {
     throw new Error('Trop de vérifications d’affilée, réessaie dans quelques minutes.');
   }
   if (!res.ok) throw new Error(`Le serveur de mises à jour a répondu ${res.status}.`);
 
-  const release = (await res.json()) as GithubRelease;
-  if (release.draft || release.prerelease) return null;
+  let releases: GithubRelease[];
+  try {
+    const data: unknown = await res.json();
+    releases = Array.isArray(data) ? (data as GithubRelease[]) : [];
+  } catch {
+    throw new Error('Réponse inattendue du serveur de mises à jour.');
+  }
 
-  const match = /^build-(\d+)$/.exec(release.tag_name ?? '');
-  if (!match) return null;
-  const build = Number(match[1]);
-  if (!Number.isFinite(build) || build <= currentBuild()) return null;
+  let best: { build: number; release: GithubRelease; asset: GithubAsset } | null = null;
+  for (const release of releases) {
+    if (!release || release.draft) continue;
+    const build = buildNumberFromTag(release.tag_name);
+    if (build == null || (best && build <= best.build)) continue;
+    const asset = release.assets?.find((a) => a.name === APK_ASSET_NAME && !!a.browser_download_url);
+    if (!asset) continue; // build pas encore (ou mal) publié
+    best = { build, release, asset };
+  }
 
-  const asset = release.assets?.find((a) => a.name === APK_ASSET_NAME);
-  if (!asset) return null;
+  if (!best || best.build <= currentBuild()) return null;
 
+  const { build, release, asset } = best;
   const versionFromTitle = /(\d+\.\d+\.\d+)/.exec(release.name ?? '')?.[1];
   return {
     build,
