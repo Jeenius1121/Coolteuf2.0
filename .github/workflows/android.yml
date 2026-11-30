@@ -1,0 +1,145 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main, ccr-c796a5fd-9ylzmh]
+    paths:
+      - 'app/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Numéro de build croissant = versionCode Android = tag "build-<N>" de la release
+  BUILD_NUMBER: ${{ github.run_number }}
+  UPDATE_REPO: ${{ github.repository }}
+  EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+  BUILD_TOOLS_VERSION: '36.0.0'
+
+jobs:
+  build:
+    name: Build & publish APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Vérifier les secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error title=Secret manquant::Le secret $name n'est pas défini. Ajoute-le dans Settings → Secrets and variables → Actions (voir README)."
+              missing=1
+            fi
+          done
+          if [ "$missing" = "1" ]; then exit 1; fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Installer les build-tools (zipalign / apksigner)
+        run: sdkmanager --install "build-tools;${BUILD_TOOLS_VERSION}"
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Expo prebuild (android)
+        working-directory: app
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Gradle assembleRelease
+        working-directory: app/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Signer l'APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::error title=Keystore manquant::Le secret ANDROID_KEYSTORE_BASE64 est vide (voir README)."
+            exit 1
+          fi
+          KEYSTORE="$RUNNER_TEMP/cool-release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+
+          # Dernière version des build-tools disponible
+          BT_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          echo "build-tools : $BT_DIR"
+
+          IN_APK="$(ls app/android/app/build/outputs/apk/release/*.apk | head -n 1)"
+          echo "APK Gradle : $IN_APK"
+
+          # Aligne puis (re)signe avec la clé de release : apksigner remplace la signature debug du template
+          "$BT_DIR/zipalign" -p -f 4 "$IN_APK" "$RUNNER_TEMP/aligned.apk"
+          "$BT_DIR/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --ks-key-alias "${ANDROID_KEY_ALIAS:-cool}" \
+            --key-pass "pass:${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" \
+            --out cool.apk \
+            "$RUNNER_TEMP/aligned.apk"
+          "$BT_DIR/apksigner" verify --verbose cool.apk
+          rm -f "$KEYSTORE"
+          ls -lh cool.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cool-apk-build-${{ github.run_number }}
+          path: cool.apk
+
+      - name: Publier la GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${{ github.run_number }}"
+          {
+            git log -1 --pretty=%B
+            echo
+            echo "Commit : $(git rev-parse --short HEAD)"
+          } > "$RUNNER_TEMP/notes.md"
+          # En cas de relance du même run, on remplace la release existante
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag
+          fi
+          gh release create "$TAG" cool.apk \
+            --title "Cool 1.0.${{ github.run_number }}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest \
+            --target "${{ github.sha }}"
