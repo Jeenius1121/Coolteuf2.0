@@ -15,6 +15,18 @@ function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
 }
 
+// Suffixe unique par montage pour le topic du canal temps réel
+let channelSeq = 0;
+
+/** Fusionne des messages sans doublon (par id), triés chronologiquement */
+function mergeById(prev: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
+  if (incoming.length === 0) return prev;
+  const map = new Map<number, DirectMessage>();
+  for (const m of prev) map.set(m.id, m);
+  for (const m of incoming) map.set(m.id, m);
+  return Array.from(map.values()).sort((a, b) => a.id - b.id);
+}
+
 type Access = { ok: true; meOrga: boolean; otherOrga: boolean } | { ok: false; reason: string };
 
 export default function DirectMessageScreen() {
@@ -28,6 +40,7 @@ export default function DirectMessageScreen() {
   const [other, setOther] = useState<ProfileStats | null>(null);
   const [partyTitle, setPartyTitle] = useState('');
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [channelSuffix] = useState(() => `${Date.now().toString(36)}-${++channelSeq}`);
 
   const load = useCallback(async () => {
     if (!partyId || !otherId || !userId) return;
@@ -53,7 +66,7 @@ export default function DirectMessageScreen() {
       if (!meMember.data) {
         setAccess({
           ok: false,
-          reason: 'Tu dois être accepté·e à cette fête pour écrire en privé à un organisateur.',
+          reason: 'Tu dois faire partie de cette fête (organisateur ou personne acceptée) pour échanger des messages privés.',
         });
         return;
       }
@@ -69,17 +82,7 @@ export default function DirectMessageScreen() {
         return;
       }
 
-      const { data, error } = await supabase
-        .from('direct_messages')
-        .select('*')
-        .eq('party_id', partyId)
-        .or(
-          `and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId})`,
-        )
-        .order('created_at', { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      setMessages(((data ?? []) as DirectMessage[]).reverse());
+      // L'historique est chargé après l'abonnement temps réel (voir plus bas)
       setAccess({ ok: true, meOrga: !!meOrga.data, otherOrga: !!otherOrga.data });
     } catch (e) {
       Alert.alert('Impossible de charger la conversation', errorMessage(e));
@@ -93,11 +96,35 @@ export default function DirectMessageScreen() {
 
   const ok = access?.ok === true;
 
-  // Temps réel : on filtre par fête côté serveur, puis on garde uniquement cette paire
+  // Temps réel : abonnement AVANT le chargement de l'historique, fusion sans doublon.
+  // On filtre par fête côté serveur, puis on garde uniquement cette paire (dans les deux sens).
   useEffect(() => {
     if (!ok || !partyId || !otherId || !userId) return;
+    let cancelled = false;
+    let historyRequested = false;
+
+    const fetchHistory = async () => {
+      if (historyRequested) return;
+      historyRequested = true;
+      const { data, error } = await supabase
+        .from('direct_messages')
+        .select('*')
+        .eq('party_id', partyId)
+        .or(
+          `and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId})`,
+        )
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (cancelled) return;
+      if (error) {
+        Alert.alert('Impossible de charger la conversation', errorMessage(error));
+        return;
+      }
+      setMessages((prev) => mergeById(prev, (data ?? []) as DirectMessage[]));
+    };
+
     const channel = supabase
-      .channel(`dm-${partyId}-${[userId, otherId].sort().join('-')}`)
+      .channel(`dm-${partyId}-${[userId, otherId].sort().join('-')}-${channelSuffix}`)
       .on<DirectMessage>(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `party_id=eq.${partyId}` },
@@ -107,14 +134,23 @@ export default function DirectMessageScreen() {
             (m.sender_id === userId && m.recipient_id === otherId) ||
             (m.sender_id === otherId && m.recipient_id === userId);
           if (!inPair) return;
-          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+          setMessages((prev) => mergeById(prev, [m]));
         },
       )
-      .subscribe();
+      .subscribe(() => {
+        // Premier statut (abonné, erreur ou timeout) : on charge l'historique
+        if (!cancelled) void fetchHistory();
+      });
+    const fallback = setTimeout(() => {
+      if (!cancelled) void fetchHistory();
+    }, 4000);
+
     return () => {
+      cancelled = true;
+      clearTimeout(fallback);
       supabase.removeChannel(channel);
     };
-  }, [ok, partyId, otherId, userId]);
+  }, [ok, partyId, otherId, userId, channelSuffix]);
 
   const senders = useMemo(() => {
     const rec: Record<string, ChatSender> = {};
@@ -137,7 +173,7 @@ export default function DirectMessageScreen() {
         .single();
       if (error) throw error;
       const m = data as DirectMessage;
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      setMessages((prev) => mergeById(prev, [m]));
     },
     [partyId, otherId, userId],
   );

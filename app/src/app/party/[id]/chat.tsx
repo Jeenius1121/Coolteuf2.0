@@ -13,6 +13,18 @@ import { supabase } from '@/lib/supabase';
 import { colors, font, neonGlow, neonText, radius, spacing } from '@/lib/theme';
 import type { Message, ProfileStats } from '@/lib/types';
 
+// Suffixe unique par montage : deux écrans ouverts sur la même fête n'ont jamais le même topic
+let channelSeq = 0;
+
+/** Fusionne des messages sans doublon (par id), triés chronologiquement */
+function mergeById(prev: Message[], incoming: Message[]): Message[] {
+  if (incoming.length === 0) return prev;
+  const map = new Map<number, Message>();
+  for (const m of prev) map.set(m.id, m);
+  for (const m of incoming) map.set(m.id, m);
+  return Array.from(map.values()).sort((a, b) => a.id - b.id);
+}
+
 interface Member {
   id: string;
   name: string;
@@ -33,6 +45,7 @@ export default function PartyChatScreen() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [showMembers, setShowMembers] = useState(false);
   const knownIds = useRef<Set<string>>(new Set());
+  const [channelSuffix] = useState(() => `${Date.now().toString(36)}-${++channelSeq}`);
 
   const loadMembers = useCallback(async () => {
     if (!partyId) return;
@@ -81,15 +94,7 @@ export default function PartyChatScreen() {
       if (party) setTitle((party as { title: string }).title);
 
       await loadMembers();
-
-      const { data: msgs, error: msgErr } = await supabase
-        .from('messages')
-        .select('*')
-        .eq('party_id', partyId)
-        .order('created_at', { ascending: false })
-        .limit(200);
-      if (msgErr) throw msgErr;
-      setMessages(((msgs ?? []) as Message[]).reverse());
+      // L'historique est chargé après l'abonnement temps réel (voir plus bas)
       setAllowed(true);
     } catch (e) {
       Alert.alert('Impossible de charger le chat', errorMessage(e));
@@ -101,27 +106,58 @@ export default function PartyChatScreen() {
     load();
   }, [load]);
 
-  // Temps réel : nouveaux messages de la fête
+  // Temps réel : on s'abonne AVANT de charger l'historique pour ne rater aucun message,
+  // puis on fusionne les deux sources sans doublon (par id).
   useEffect(() => {
     if (!partyId || !allowed) return;
+    let cancelled = false;
+    let historyRequested = false;
+
+    const fetchHistory = async () => {
+      if (historyRequested) return;
+      historyRequested = true;
+      const { data: msgs, error: msgErr } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('party_id', partyId)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (cancelled) return;
+      if (msgErr) {
+        Alert.alert('Impossible de charger les messages', errorMessage(msgErr));
+        return;
+      }
+      setMessages((prev) => mergeById(prev, (msgs ?? []) as Message[]));
+    };
+
     const channel = supabase
-      .channel(`party-chat-${partyId}`)
+      .channel(`party-chat-${partyId}-${channelSuffix}`)
       .on<Message>(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `party_id=eq.${partyId}` },
         (payload) => {
           const msg = payload.new;
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          setMessages((prev) => mergeById(prev, [msg]));
           if (!knownIds.current.has(msg.sender_id)) {
             loadMembers().catch(() => {});
           }
         },
       )
-      .subscribe();
+      .subscribe(() => {
+        // Premier statut (abonné, erreur ou timeout) : on charge l'historique
+        if (!cancelled) void fetchHistory();
+      });
+    // Filet de sécurité si le temps réel ne répond jamais
+    const fallback = setTimeout(() => {
+      if (!cancelled) void fetchHistory();
+    }, 4000);
+
     return () => {
+      cancelled = true;
+      clearTimeout(fallback);
       supabase.removeChannel(channel);
     };
-  }, [partyId, allowed, loadMembers]);
+  }, [partyId, allowed, loadMembers, channelSuffix]);
 
   const senders = useMemo(() => {
     const rec: Record<string, ChatSender> = {};
@@ -139,12 +175,13 @@ export default function PartyChatScreen() {
         .single();
       if (error) throw error;
       const msg = data as Message;
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      setMessages((prev) => mergeById(prev, [msg]));
     },
     [partyId, userId],
   );
 
   const openProfile = (uid: string) => router.push({ pathname: '/user/[id]', params: { id: uid } });
+  const meIsOrganizer = members.some((m) => m.id === userId && m.isOrganizer);
   const openDm = (uid: string) => router.push({ pathname: '/party/[id]/dm/[userId]', params: { id: partyId, userId: uid } });
 
   if (allowed === null || !userId) {
@@ -239,7 +276,7 @@ export default function PartyChatScreen() {
                         : `Participant·e : ${formatRating(item.profile?.participant_rating ?? null, item.profile?.participant_rating_count ?? 0)}`}
                     </Text>
                   </View>
-                  {item.isOrganizer && !me ? (
+                  {!me && (item.isOrganizer || meIsOrganizer) ? (
                     <Pressable
                       style={styles.dmBtn}
                       onPress={() => {

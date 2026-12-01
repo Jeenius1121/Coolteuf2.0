@@ -11,7 +11,19 @@ import { partyTypeLabel } from '@/lib/constants';
 import { errorMessage, formatPartyDate, formatTime } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { colors, font, gradients, neonGlow, neonText, radius, spacing } from '@/lib/theme';
-import type { Application, Message, Party } from '@/lib/types';
+import type { Application, DirectMessage, Message, Party, ProfileStats } from '@/lib/types';
+
+/** Conversation privée (une par fête et par interlocuteur) */
+interface Conv {
+  partyId: string;
+  partyTitle: string;
+  otherId: string;
+  otherName: string;
+  otherPhoto: string | null;
+  last: DirectMessage;
+}
+
+let channelSeq = 0;
 
 type Kind = 'accepted' | 'organized' | 'pending';
 
@@ -53,6 +65,52 @@ export default function MyPartiesScreen() {
   const router = useRouter();
   const [sections, setSections] = useState<Section[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [convs, setConvs] = useState<Conv[]>([]);
+  const [channelSuffix] = useState(() => `${Date.now().toString(36)}-${++channelSeq}`);
+
+  const loadDms = useCallback(async () => {
+    if (!userId) return;
+    const { data, error } = await supabase
+      .from('direct_messages')
+      .select('*')
+      .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+      .order('created_at', { ascending: false })
+      .limit(300);
+    if (error) throw error;
+    const latest = new Map<string, DirectMessage>();
+    for (const m of (data ?? []) as DirectMessage[]) {
+      const other = m.sender_id === userId ? m.recipient_id : m.sender_id;
+      const key = `${m.party_id}:${other}`;
+      if (!latest.has(key)) latest.set(key, m);
+    }
+    const list = Array.from(latest.values());
+    if (list.length === 0) {
+      setConvs([]);
+      return;
+    }
+    const otherIds = Array.from(new Set(list.map((m) => (m.sender_id === userId ? m.recipient_id : m.sender_id))));
+    const partyIds = Array.from(new Set(list.map((m) => m.party_id)));
+    const [profRes, partyRes] = await Promise.all([
+      supabase.from('profile_stats').select('id, display_name, photos').in('id', otherIds),
+      supabase.from('parties').select('id, title').in('id', partyIds),
+    ]);
+    const profs = new Map(((profRes.data ?? []) as Pick<ProfileStats, 'id' | 'display_name' | 'photos'>[]).map((p) => [p.id, p]));
+    const titles = new Map(((partyRes.data ?? []) as { id: string; title: string }[]).map((p) => [p.id, p.title]));
+    setConvs(
+      list.map((m) => {
+        const otherId = m.sender_id === userId ? m.recipient_id : m.sender_id;
+        const prof = profs.get(otherId);
+        return {
+          partyId: m.party_id,
+          partyTitle: titles.get(m.party_id) ?? 'Fête',
+          otherId,
+          otherName: prof?.display_name || 'Quelqu’un',
+          otherPhoto: prof?.photos?.[0] ?? null,
+          last: m,
+        };
+      }),
+    );
+  }, [userId]);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -104,11 +162,12 @@ export default function MyPartiesScreen() {
       if (organized.length) next.push({ title: 'Organisées par moi', data: organized.sort(byDate) });
       if (pending.length) next.push({ title: 'En attente', data: pending.sort(byDate) });
       setSections(next);
+      await loadDms();
     } catch (e) {
       Alert.alert('Impossible de charger tes fêtes', errorMessage(e));
       setSections((s) => s ?? []);
     }
-  }, [userId]);
+  }, [userId, loadDms]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,7 +179,7 @@ export default function MyPartiesScreen() {
   useEffect(() => {
     if (!userId) return;
     const channel = supabase
-      .channel(`my-applications-${userId}`)
+      .channel(`my-applications-${userId}-${channelSuffix}`)
       .on<Application>(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'applications', filter: `user_id=eq.${userId}` },
@@ -141,11 +200,18 @@ export default function MyPartiesScreen() {
           load();
         },
       )
+      .on<DirectMessage>(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'direct_messages', filter: `recipient_id=eq.${userId}` },
+        () => {
+          loadDms().catch(() => {});
+        },
+      )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [userId, load, router]);
+  }, [userId, load, loadDms, router, channelSuffix]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -184,8 +250,40 @@ export default function MyPartiesScreen() {
         sections={sections}
         keyExtractor={(r) => `${r.kind}-${r.party.id}`}
         style={styles.transparent}
-        contentContainerStyle={sections.length === 0 ? { flexGrow: 1 } : styles.list}
+        contentContainerStyle={sections.length === 0 && convs.length === 0 ? { flexGrow: 1 } : styles.list}
         stickySectionHeadersEnabled={false}
+        ListHeaderComponent={
+          convs.length ? (
+            <View>
+              <SectionTitle>Messages privés</SectionTitle>
+              {convs.map((c) => (
+                <Pressable
+                  key={`${c.partyId}:${c.otherId}`}
+                  onPress={() => router.push({ pathname: '/party/[id]/dm/[userId]', params: { id: c.partyId, userId: c.otherId } })}
+                  style={({ pressed }) => [styles.dmRow, pressed && { opacity: 0.85 }]}
+                >
+                  {c.otherPhoto ? (
+                    <Image source={{ uri: c.otherPhoto }} style={styles.dmAvatar} contentFit="cover" />
+                  ) : (
+                    <View style={[styles.dmAvatar, styles.coverFallback]}>
+                      <Ionicons name="person" size={18} color={colors.text} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.title} numberOfLines={1}>
+                      {c.otherName} <Text style={styles.meta}>· {c.partyTitle}</Text>
+                    </Text>
+                    <Text style={styles.preview} numberOfLines={1}>
+                      {c.last.sender_id === userId ? 'Toi : ' : ''}
+                      {c.last.body}
+                    </Text>
+                  </View>
+                  <Text style={styles.meta}>{formatTime(c.last.created_at)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : undefined
+        }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} progressBackgroundColor={colors.surface} />}
         ListEmptyComponent={
           <EmptyState title="Aucune fête pour l’instant" subtitle="Like des fêtes dans Découvrir, ou organise la tienne !">
@@ -258,6 +356,18 @@ function PartyRow({ row, userId, onPress, onInfo }: { row: Row; userId: string |
 }
 
 const styles = StyleSheet.create({
+  dmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.secondary + '66',
+    backgroundColor: colors.surface,
+  },
+  dmAvatar: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.secondary, overflow: 'hidden' },
   transparent: { backgroundColor: 'transparent' },
   headerWrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: spacing.sm },
   header: { letterSpacing: 3 },
